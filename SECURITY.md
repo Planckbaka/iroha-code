@@ -12,10 +12,10 @@
 
 | 版本 | 状态 | 是否接收安全更新 |
 | :--- | :---: | :---: |
-| **`main`** | 🟢 当前维护分支。仓库还没有 GitHub Release。 | **是 (Yes)** |
-| 已发布的 `v*` tag | 尚无。`v0.1.0` 打上之后，该 tag 系列为受支持的发布线。 | 发布后是 |
+| **`main`** | 🟢 当前维护分支。 | **是 (Yes)** |
+| **`v0.1.0`** | 🟢 已发布。资源见 [v0.1.0](https://github.com/Planckbaka/iroha-code/releases/tag/v0.1.0)。 | **是 (Yes)** |
 
-安全修复合入 `main`。安装请使用 `go install github.com/Planckbaka/iroha-code/cmd/iroha@latest`，或在第一个 tag 发布之后使用对应的 Release 包。
+安全修复合入 `main`。安装请使用 `go install github.com/Planckbaka/iroha-code/cmd/iroha@latest`，或下载 [v0.1.0](https://github.com/Planckbaka/iroha-code/releases/tag/v0.1.0) 的 `iroha_0.1.0_<os>_<arch>.tar.gz`。
 
 ---
 
