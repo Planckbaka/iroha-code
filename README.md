@@ -12,8 +12,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Planckbaka/iroha-cli/actions/workflows/ci.yml">
-    <img src="https://github.com/Planckbaka/iroha-cli/actions/workflows/ci.yml/badge.svg" alt="CI">
+  <a href="https://github.com/Planckbaka/iroha-code/actions/workflows/ci.yml">
+    <img src="https://github.com/Planckbaka/iroha-code/actions/workflows/ci.yml/badge.svg" alt="CI">
   </a>
   <a href="https://go.dev/">
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go" alt="Go Version">
@@ -21,7 +21,7 @@
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-Apache--2.0-blue" alt="License">
   </a>
-  <a href="https://github.com/Planckbaka/iroha-cli/pulls">
+  <a href="https://github.com/Planckbaka/iroha-code/pulls">
     <img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs Welcome">
   </a>
 </p>
@@ -34,7 +34,7 @@
 
 ## 🚀 Welcome to Iroha
 
-**Iroha** (compiled as `iroha`, repository `iroha-cli`) is a highly responsive, terminal-native interactive AI coding agent. By bridging **Google Genkit (Go SDK)** for backend LLM orchestration and **Charm's Bubble Tea TUI framework** for the user interface, Iroha provides developers with an intelligent copilot that operates directly in their local repository workspace.
+**Iroha** (command `iroha`, module `github.com/Planckbaka/iroha-code`, repository [`iroha-code`](https://github.com/Planckbaka/iroha-code)) is a highly responsive, terminal-native interactive AI coding agent. By bridging **Google Genkit (Go SDK)** for backend LLM orchestration and **Charm's Bubble Tea TUI framework** for the user interface, Iroha provides developers with an intelligent copilot that operates directly in their local repository workspace.
 
 Unlike traditional text-only CLI tools, Iroha features interactive human-in-the-loop approvals, full contextual memory, extensible Hook pipelines, and built-in SWE tools to inspect and modify codebase structures safely.
 
@@ -54,60 +54,96 @@ Unlike traditional text-only CLI tools, Iroha features interactive human-in-the-
 
 ## 🛠️ Quick Start
 
-### 1. One-Line Installer (macOS & Linux)
+### 1. Install with Go
 
-Install `iroha` instantly in your path with our automated installer script:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/Planckbaka/iroha-cli/main/install.sh | sh
-```
-
-### 2. Install via Homebrew
-
-Or add our tap and install using Homebrew:
+Go 1.26 or newer. This is the install that works with no GitHub Release:
 
 ```bash
-brew tap Planckbaka/iroha-cli
-brew install iroha
+go install github.com/Planckbaka/iroha-code/cmd/iroha@latest
 ```
 
-### 3. Install from Source
+The binary name is `iroha`, taken from the `cmd/iroha` directory. `go install` puts it in `$(go env GOBIN)` or `$(go env GOPATH)/bin`.
 
-Make sure you have Go `1.26` or higher installed:
+`go install ...@latest` resolves the default branch. It works once this module path is on `main`.
+
+### 2. Installer script
 
 ```bash
-go install github.com/Planckbaka/iroha-cli/cmd/agent-cli@latest
+curl -fsSL https://raw.githubusercontent.com/Planckbaka/iroha-code/main/install.sh | sh
 ```
 
-### 3. Interactive Configuration Wizard
+If `go` is on `PATH`, the script runs the same `go install` command. If `go` is missing, it downloads `iroha_<version>_<os>_<arch>.tar.gz` from the latest GitHub Release of `Planckbaka/iroha-code`. **No release is published yet**, so that download path stops with an error instead of guessing a tag. Use Go until the first tag exists. See [Releases](#releases).
 
-When launching with an online provider for the first time, Iroha launches a terminal configuration wizard automatically:
+No Homebrew tap is published. `brew tap Planckbaka/iroha-cli` is not a valid install.
+
+### 3. Build from a clone
 
 ```bash
-# Set provider & model. Naming follows Genkit style
-./iroha --provider gemini --model gemini-2.5-flash
+git clone https://github.com/Planckbaka/iroha-code.git
+cd iroha-code
+go build -o iroha ./cmd/iroha
+./iroha -h
 ```
 
-Or trigger manual configuration at any time:
+### 4. Configuration wizard
+
+A missing `~/.iroha.json` is an empty config, not a fatal error. With no saved provider and no API key, `iroha` opens the setup wizard. It does not enter the TUI. A config file that is not valid JSON still exits. `iroha -h` lists flags without a config file.
 
 ```bash
-./iroha --config
+iroha --provider gemini --model gemini-2.5-flash
+iroha --config
 ```
 
-> **🔑 Supported Environment Variables:**
+> **Supported environment variables:**
 > - Gemini: `GEMINI_API_KEY`
 > - Claude: `ANTHROPIC_API_KEY`
 > - OpenAI: `OPENAI_API_KEY`
 > - Zhipu GLM: `ZHIPU_API_KEY`
 > - DeepSeek: `DEEPSEEK_API_KEY`
 
-### 4. Fully Offline Simulation Mode
+### 5. Open the TUI
 
-Try out the beautiful terminal interface and human-in-the-loop tool flow instantly without any API keys or network connection:
+There is no offline model and no `--provider simulate` flag. `./iroha` with an empty key stays in the wizard.
+
+To show the welcome screen without sending a prompt, pass a real provider name, any non-empty key, and a mode flag. `--default` skips the permission picker:
 
 ```bash
-./iroha
+./iroha --provider openai --model gpt-4o-mini --apikey local-preview --default
 ```
+
+With no mode flag, the first screen is **Select Agent Permission Mode**. Enter confirms the highlighted mode.
+
+`/help`, `/permission`, `/sessions`, and `/doctor` render locally. A submitted task calls the provider. Use a real key when you want answers:
+
+```bash
+export OPENAI_API_KEY="..."
+./iroha --provider openai --model gpt-4o-mini
+```
+
+The welcome card text (from `RenderWelcomeCard`, not a recording) is:
+
+```
+Iroha Code  terminal coding agent
+
+  model  <model name>
+  mode   <permission mode>
+
+  Type a task, or use /help, /sessions, /permission
+```
+
+### 6. 30-second TUI demo
+
+No GIF or WebM is in this repository. The reserved path is `docs/media/tui-demo.gif` (or `docs/media/tui-demo.webm`). Those files are not committed. See [docs/media/README.md](docs/media/README.md).
+
+From a local `./iroha` build:
+
+1. `./iroha --provider openai --model gpt-4o-mini --apikey local-preview --default`
+2. Read the welcome card (`Iroha Code`, model `gpt-4o-mini`, mode `default`).
+3. Type `/help` and press Enter.
+4. Type `/permission` and press Enter, then Esc.
+5. Press Ctrl+C.
+
+Record that with [VHS](https://github.com/charmbracelet/vhs) or asciinema and commit the file at the reserved path. Do not add a placeholder image that pretends to be the recording.
 
 ---
 
@@ -123,7 +159,7 @@ To inspect, debug, and monitor how the AI agent thinks, calls tools, and parses 
    ```
 2. Start the agent CLI under the Genkit Dev Server hook:
    ```bash
-   npx genkit start -- ./iroha
+   npx genkit start -- iroha
    ```
 3. Open **`http://localhost:4000`** in your browser. You will see an interactive dashboard displaying full execution traces, latency timelines, and visual model invocation steps.
 
@@ -158,7 +194,7 @@ To ensure sensitive operations (like executing shell commands or overwriting con
 
 ```
                         ┌────────────────────────┐
-                        │     cmd/agent-cli      │  <-- CLI Config & Entry
+                        │       cmd/iroha        │  <-- CLI Config & Entry
                         └───────────┬────────────┘
                                     │
                         ┌───────────▼────────────┐
@@ -184,6 +220,29 @@ We welcome contributions of all kinds! Please read our [Contributing Guide](CONT
 We encourage enabling **automerge** on pull requests once continuous integration (CI) tests pass successfully to keep development swift and automated.
 
 ---
+
+## Releases
+
+[`.github/workflows/release.yml`](.github/workflows/release.yml) runs when a tag matching `v*` is pushed. It runs the test suite, then [GoReleaser](.goreleaser.yml) publishes `iroha_<version>_<os>_<arch>.tar.gz` for Linux and macOS (`amd64` and `arm64`). The archive contains a binary named `iroha`.
+
+This repository has no GitHub Release yet. Tagging the old tree would publish module path `iroha`, which `go install` cannot fetch. Tag only after the module path `github.com/Planckbaka/iroha-code` is on `main`.
+
+Publish `v0.1.0` from `main`:
+
+1. Open <https://github.com/Planckbaka/iroha-code/releases/new>.
+2. Set the tag to `v0.1.0`, target `main`, and choose **Create new tag on publish**.
+3. Title the release `v0.1.0` and publish it.
+
+Or from a checkout of `main`:
+
+```bash
+git switch main
+git pull
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The tag push starts the Release workflow, which uploads the assets.
 
 ## 📄 License
 

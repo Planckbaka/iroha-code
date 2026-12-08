@@ -8,7 +8,7 @@ import (
 	"time"
 	"unicode"
 
-	"iroha/pkg/agent"
+	"github.com/Planckbaka/iroha-code/pkg/agent"
 
 	"github.com/charmbracelet/glamour"
 	glamansi "github.com/charmbracelet/glamour/ansi"

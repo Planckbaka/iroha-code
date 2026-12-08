@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"iroha/pkg/agent"
+	"github.com/Planckbaka/iroha-code/pkg/agent"
 
 	xansi "github.com/charmbracelet/x/ansi"
 )

@@ -1,6 +1,10 @@
 /agent-cli
 /iroha
 dist/
+.DS_Store
+.antigravitycli/
+.codex-pet-runs/
+*.o
 .omc/
 .go-claude/
 .iroha/

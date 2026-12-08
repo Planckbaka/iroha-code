@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"iroha/pkg/llm"
+	"github.com/Planckbaka/iroha-code/pkg/llm"
 
 	"google.golang.org/adk/model"
 	"google.golang.org/genai"

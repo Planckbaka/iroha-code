@@ -1,8 +1,6 @@
 package agent
 
-import (
-	"google.golang.org/adk/tool"
-)
+import "google.golang.org/adk/agent"
 
 // MemorySaveArgs mirrors the four fields a memory entry needs.
 type MemorySaveArgs struct {
@@ -17,7 +15,7 @@ type MemorySaveResult struct {
 	Message string `json:"message"`
 }
 
-func MemorySaveHandler(_ tool.Context, args MemorySaveArgs) (MemorySaveResult, error) {
+func MemorySaveHandler(_ agent.ToolContext, args MemorySaveArgs) (MemorySaveResult, error) {
 	err := GlobalMemoryManager.Save(args.Name, args.Description, MemoryType(args.Type), args.Content)
 	if err != nil {
 		return MemorySaveResult{OK: false, Message: err.Error()}, nil
@@ -38,7 +36,7 @@ type MemoryListRow struct {
 	Description string `json:"description"`
 }
 
-func MemoryListHandler(_ tool.Context, _ MemoryListArgs) (MemoryListResult, error) {
+func MemoryListHandler(_ agent.ToolContext, _ MemoryListArgs) (MemoryListResult, error) {
 	all := GlobalMemoryManager.List()
 	out := MemoryListResult{
 		Entries: make(map[string][]MemoryListRow),
@@ -66,7 +64,7 @@ type MemorySearchResult struct {
 	Results []MemoryListRow `json:"results"`
 }
 
-func MemorySearchHandler(_ tool.Context, args MemorySearchArgs) (MemorySearchResult, error) {
+func MemorySearchHandler(_ agent.ToolContext, args MemorySearchArgs) (MemorySearchResult, error) {
 	matches := GlobalMemoryManager.Search(args.Query)
 	result := MemorySearchResult{
 		Total:   len(matches),
@@ -95,7 +93,7 @@ type MemoryUpdateResult struct {
 	Message string `json:"message"`
 }
 
-func MemoryUpdateHandler(_ tool.Context, args MemoryUpdateArgs) (MemoryUpdateResult, error) {
+func MemoryUpdateHandler(_ agent.ToolContext, args MemoryUpdateArgs) (MemoryUpdateResult, error) {
 	err := GlobalMemoryManager.Update(args.Name, args.Description, MemoryType(args.Type), args.Content)
 	if err != nil {
 		return MemoryUpdateResult{OK: false, Message: err.Error()}, nil
@@ -114,7 +112,7 @@ type MemoryDeleteResult struct {
 	Message string `json:"message"`
 }
 
-func MemoryDeleteHandler(_ tool.Context, args MemoryDeleteArgs) (MemoryDeleteResult, error) {
+func MemoryDeleteHandler(_ agent.ToolContext, args MemoryDeleteArgs) (MemoryDeleteResult, error) {
 	err := GlobalMemoryManager.Delete(args.Name)
 	if err != nil {
 		return MemoryDeleteResult{OK: false, Message: err.Error()}, nil
@@ -134,7 +132,7 @@ type MemoryDreamResult struct {
 	Phases  []string `json:"phases,omitempty"`
 }
 
-func MemoryDreamHandler(_ tool.Context, args MemoryDreamArgs) (MemoryDreamResult, error) {
+func MemoryDreamHandler(_ agent.ToolContext, args MemoryDreamArgs) (MemoryDreamResult, error) {
 	phases, err := GlobalDreamConsolidator.Consolidate(GlobalMemoryManager, args.Force)
 	if err != nil {
 		return MemoryDreamResult{OK: false, Message: err.Error()}, nil

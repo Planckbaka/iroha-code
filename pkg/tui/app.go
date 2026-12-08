@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"iroha/pkg/agent"
-	"iroha/pkg/config"
+	"github.com/Planckbaka/iroha-code/pkg/agent"
+	"github.com/Planckbaka/iroha-code/pkg/config"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/google/uuid"

@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"google.golang.org/adk/tool"
+	"google.golang.org/adk/agent"
 )
 
 var (
@@ -36,7 +36,7 @@ type CIWatchResult struct {
 }
 
 // AgentWatchCIHandler launches a background gh run watch process
-func AgentWatchCIHandler(ctx tool.Context, args CIWatchArgs) (CIWatchResult, error) {
+func AgentWatchCIHandler(ctx agent.ToolContext, args CIWatchArgs) (CIWatchResult, error) {
 	if args.Owner == "" {
 		return CIWatchResult{}, fmt.Errorf("owner is required")
 	}

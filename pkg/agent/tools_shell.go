@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"google.golang.org/adk/tool"
+	"google.golang.org/adk/agent"
 )
 
 // 4. shell_run (requires strict human confirmation)
@@ -26,7 +26,7 @@ type ShellRunResult struct {
 const shellRunTimeout = 30 * time.Second
 const maxStreamLines = 500
 
-func ShellRunHandler(ctx tool.Context, args ShellRunArgs) (ShellRunResult, error) {
+func ShellRunHandler(ctx agent.ToolContext, args ShellRunArgs) (ShellRunResult, error) {
 	if err := checkShellCommandSandbox(ctx, args.Command); err != nil {
 		return ShellRunResult{}, err
 	}
@@ -115,7 +115,7 @@ type BackgroundRunResult struct {
 	Message string `json:"message"`
 }
 
-func BackgroundRunHandler(ctx tool.Context, args BackgroundRunArgs) (BackgroundRunResult, error) {
+func BackgroundRunHandler(ctx agent.ToolContext, args BackgroundRunArgs) (BackgroundRunResult, error) {
 	if err := checkShellCommandSandbox(ctx, args.Command); err != nil {
 		return BackgroundRunResult{}, err
 	}
@@ -136,7 +136,7 @@ type CheckBackgroundResult struct {
 	Output string `json:"output"`
 }
 
-func CheckBackgroundHandler(ctx tool.Context, args CheckBackgroundArgs) (CheckBackgroundResult, error) {
+func CheckBackgroundHandler(ctx agent.ToolContext, args CheckBackgroundArgs) (CheckBackgroundResult, error) {
 	out, err := GlobalBackgroundManager.Check(args.TaskID)
 	if err != nil {
 		return CheckBackgroundResult{}, WrapToolError("check_background", args, err)

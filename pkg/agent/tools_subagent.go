@@ -1,11 +1,9 @@
 package agent
 
-import (
-	"google.golang.org/adk/tool"
-)
+import "google.golang.org/adk/agent"
 
 // SpawnSubagentHandler processes synchronous subagent delegation requests
-func SpawnSubagentHandler(ctx tool.Context, args SubagentSpec) (SubagentResult, error) {
+func SpawnSubagentHandler(ctx agent.ToolContext, args SubagentSpec) (SubagentResult, error) {
 	// Execute subagent synchronously
 	res, err := GlobalSubagentManager.RunSubagent(ctx, args)
 	if err != nil {

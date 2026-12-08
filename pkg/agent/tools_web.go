@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"golang.org/x/net/html"
-	"google.golang.org/adk/tool"
+	"google.golang.org/adk/agent"
 
-	"iroha/pkg/config"
+	"github.com/Planckbaka/iroha-code/pkg/config"
 )
 
 type WebFetchArgs struct {
@@ -27,7 +27,7 @@ type WebFetchResult struct {
 	Length   int    `json:"length" description:"Content length in bytes"`
 }
 
-func WebFetchHandler(ctx tool.Context, args WebFetchArgs) (WebFetchResult, error) {
+func WebFetchHandler(ctx agent.ToolContext, args WebFetchArgs) (WebFetchResult, error) {
 	// Rate limit
 	if !webFetchRateLimiter.Allow() {
 		return WebFetchResult{}, fmt.Errorf("web_fetch rate limit exceeded: max 10 requests per minute")
@@ -131,7 +131,7 @@ type SearchResult struct {
 	Snippet string `json:"snippet"`
 }
 
-func WebSearchHandler(ctx tool.Context, args WebSearchArgs) (WebSearchResult, error) {
+func WebSearchHandler(ctx agent.ToolContext, args WebSearchArgs) (WebSearchResult, error) {
 	// Rate limit
 	if !webSearchRateLimiter.Allow() {
 		return WebSearchResult{}, fmt.Errorf("web_search rate limit exceeded: max 10 searches per minute")

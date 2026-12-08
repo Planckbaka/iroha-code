@@ -18,7 +18,7 @@ import (
 	"google.golang.org/genai"
 )
 
-// mockToolContext fully implements the tool.Context interface.
+// mockToolContext fully implements the agent.ToolContext interface.
 type mockToolContext struct {
 	context.Context
 }

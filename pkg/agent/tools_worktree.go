@@ -3,7 +3,7 @@ package agent
 import (
 	"fmt"
 
-	"google.golang.org/adk/tool"
+	"google.golang.org/adk/agent"
 )
 
 type WorktreeCreateArgs struct {
@@ -17,7 +17,7 @@ type WorktreeCreateResult struct {
 	Branch  string `json:"branch"`
 }
 
-func WorktreeCreateHandler(ctx tool.Context, args WorktreeCreateArgs) (WorktreeCreateResult, error) {
+func WorktreeCreateHandler(ctx agent.ToolContext, args WorktreeCreateArgs) (WorktreeCreateResult, error) {
 	entry, err := GlobalWorktreeManager.Create(args.Name, args.TaskID)
 	if err != nil {
 		return WorktreeCreateResult{Success: false}, WrapToolError("worktree_create", args, err)
@@ -31,7 +31,7 @@ type WorktreeListResult struct {
 	Worktrees []WorktreeEntry `json:"worktrees"`
 }
 
-func WorktreeListHandler(ctx tool.Context, args WorktreeListArgs) (WorktreeListResult, error) {
+func WorktreeListHandler(ctx agent.ToolContext, args WorktreeListArgs) (WorktreeListResult, error) {
 	list, err := GlobalWorktreeManager.List()
 	if err != nil {
 		return WorktreeListResult{}, WrapToolError("worktree_list", args, err)
@@ -49,7 +49,7 @@ type WorktreeStatusResult struct {
 	TaskID string `json:"task_id"`
 }
 
-func WorktreeStatusHandler(ctx tool.Context, args WorktreeStatusArgs) (WorktreeStatusResult, error) {
+func WorktreeStatusHandler(ctx agent.ToolContext, args WorktreeStatusArgs) (WorktreeStatusResult, error) {
 	_ = GlobalWorktreeManager.LoadIndex()
 	GlobalWorktreeManager.mu.RLock()
 	entry, ok := GlobalWorktreeManager.entries[args.Name]
@@ -69,7 +69,7 @@ type WorktreeEnterResult struct {
 	Success bool `json:"success"`
 }
 
-func WorktreeEnterHandler(ctx tool.Context, args WorktreeEnterArgs) (WorktreeEnterResult, error) {
+func WorktreeEnterHandler(ctx agent.ToolContext, args WorktreeEnterArgs) (WorktreeEnterResult, error) {
 	err := GlobalWorktreeManager.Enter(args.Name)
 	if err != nil {
 		return WorktreeEnterResult{Success: false}, WrapToolError("worktree_enter", args, err)
@@ -87,7 +87,7 @@ type WorktreeCloseoutResult struct {
 	Success bool `json:"success"`
 }
 
-func WorktreeCloseoutHandler(ctx tool.Context, args WorktreeCloseoutArgs) (WorktreeCloseoutResult, error) {
+func WorktreeCloseoutHandler(ctx agent.ToolContext, args WorktreeCloseoutArgs) (WorktreeCloseoutResult, error) {
 	err := GlobalWorktreeManager.Closeout(args.Name, args.Action, args.CompleteTask)
 	if err != nil {
 		return WorktreeCloseoutResult{Success: false}, WrapToolError("worktree_closeout", args, err)

@@ -2,15 +2,16 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"strings"
 
-	"iroha/pkg/agent"
-	"iroha/pkg/config"
-	"iroha/pkg/llm"
-	"iroha/pkg/tui"
+	"github.com/Planckbaka/iroha-code/pkg/agent"
+	"github.com/Planckbaka/iroha-code/pkg/config"
+	"github.com/Planckbaka/iroha-code/pkg/llm"
+	"github.com/Planckbaka/iroha-code/pkg/tui"
 
 	"github.com/google/uuid"
 )
@@ -62,11 +63,16 @@ func main() {
 		setFlags[f.Name] = true
 	})
 
-	// Load config file
+	// Load config file. A missing file is an empty config so flags and the
+	// setup wizard can run on a fresh install. Invalid JSON still exits.
 	cfg, err := config.LoadConfig()
 	if err != nil {
-		fmt.Printf("\x1b[31m[Config load failed] %v\x1b[0m\n", err)
-		os.Exit(1)
+		if errors.Is(err, config.ErrNoConfigFile) {
+			cfg = &config.Config{}
+		} else {
+			fmt.Printf("\x1b[31m[Config load failed] %v\x1b[0m\n", err)
+			os.Exit(1)
+		}
 	}
 
 	// 2. Resolve final values using the priority override hierarchy

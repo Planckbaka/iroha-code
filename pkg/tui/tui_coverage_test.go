@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"iroha/pkg/agent"
+	"github.com/Planckbaka/iroha-code/pkg/agent"
 )
 
 func TestTuiState_String(t *testing.T) {

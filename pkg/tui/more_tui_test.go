@@ -3,7 +3,7 @@ package tui
 import (
 	"testing"
 
-	"iroha/pkg/agent"
+	"github.com/Planckbaka/iroha-code/pkg/agent"
 )
 
 func TestChatComponent_Active(t *testing.T) {

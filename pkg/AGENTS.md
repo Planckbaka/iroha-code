@@ -37,4 +37,4 @@ Core packages for the go-claude application, providing the agent runtime, LLM ad
 ### Internal
 - Dependency flow: `tui/` → `agent/` → `llm/` + `config/`
 - `agent` is the central orchestrator, importing all other packages
-- `cmd/agent-cli` → all `pkg/` packages
+- `cmd/iroha` → all `pkg/` packages

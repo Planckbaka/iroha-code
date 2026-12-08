@@ -12,8 +12,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Planckbaka/iroha-cli/actions/workflows/ci.yml">
-    <img src="https://github.com/Planckbaka/iroha-cli/actions/workflows/ci.yml/badge.svg" alt="CI">
+  <a href="https://github.com/Planckbaka/iroha-code/actions/workflows/ci.yml">
+    <img src="https://github.com/Planckbaka/iroha-code/actions/workflows/ci.yml/badge.svg" alt="CI">
   </a>
   <a href="https://go.dev/">
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go" alt="Go 版本">
@@ -21,7 +21,7 @@
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/许可证-Apache--2.0-blue" alt="许可证">
   </a>
-  <a href="https://github.com/Planckbaka/iroha-cli/pulls">
+  <a href="https://github.com/Planckbaka/iroha-code/pulls">
     <img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs Welcome">
   </a>
 </p>
@@ -34,7 +34,7 @@
 
 ## 🚀 欢迎使用 Iroha
 
-**Iroha**（编译模块名为 `iroha`，GitHub 仓库名为 `iroha-cli`）是一个响应极快、终端原生的交互式 AI 编码智能体（Coding Agent）。项目底层由 **Google Genkit (Go SDK)** 提供大模型调度与链路流式追踪支持，上层基于 **Charm Bubble Tea 终端 UI 框架** 构建精美的人机交互界面，旨在为您提供位于本地代码仓库的高效智能编程副驾驶。
+**Iroha**（命令名为 `iroha`，Go module 为 `github.com/Planckbaka/iroha-code`，GitHub 仓库名为 [`iroha-code`](https://github.com/Planckbaka/iroha-code)）是一个响应极快、终端原生的交互式 AI 编码智能体（Coding Agent）。项目底层由 **Google Genkit (Go SDK)** 提供大模型调度与链路流式追踪支持，上层基于 **Charm Bubble Tea 终端 UI 框架** 构建精美的人机交互界面，旨在为您提供位于本地代码仓库的高效智能编程副驾驶。
 
 与传统的纯文本 CLI 相比，Iroha 具备人性化的人机确认机制（Human-in-the-Loop）、完备的上下文持久化记忆、可扩展的 Hook 管线以及内置的流式软件工程工具集，能在保障安全的前提下帮助您敏捷重构代码。
 
@@ -54,60 +54,94 @@
 
 ## 🛠️ 快速开始
 
-### 1. 一键全自动安装 (macOS & Linux)
+### 1. 使用 Go 安装
 
-使用以下全自动脚本，即刻完成系统平台与 CPU 架构的检测、最新版本下载及自动安装：
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/Planckbaka/iroha-cli/main/install.sh | sh
-```
-
-### 2. 通过 Homebrew 安装
-
-或者，将我们的 tap 添加到 Homebrew 并一键完成部署：
+需要 Go 1.26 或更高版本。这条路径不依赖 GitHub Release：
 
 ```bash
-brew tap Planckbaka/iroha-cli
-brew install iroha
+go install github.com/Planckbaka/iroha-code/cmd/iroha@latest
 ```
 
-### 3. 从源码编译安装
+二进制名是 `iroha`（来自目录 `cmd/iroha`）。`go install` 会把它放到 `$(go env GOBIN)` 或 `$(go env GOPATH)/bin`。`@latest` 解析默认分支，因此 module 路径进入 `main` 之后即可使用。
 
-确保您的本地环境已安装 Go `1.26` 或更高版本：
+### 2. 安装脚本
 
 ```bash
-go install github.com/Planckbaka/iroha-cli/cmd/agent-cli@latest
+curl -fsSL https://raw.githubusercontent.com/Planckbaka/iroha-code/main/install.sh | sh
 ```
 
-### 3. 交互式配置向导
+PATH 里有 `go` 时，脚本执行同一条 `go install`。没有 `go` 时，脚本会下载 `Planckbaka/iroha-code` 最新 Release 里的 `iroha_<version>_<os>_<arch>.tar.gz`。**目前还没有任何 Release**，所以这条下载会直接报错，不会猜测版本号。在打上第一个 tag 之前，请使用 Go。详见 [发布版本](#发布版本)。
 
-首次使用在线模型时，Iroha 会自动为您引导启动配置向导：
+没有已发布的 Homebrew tap。`brew tap Planckbaka/iroha-cli` 不能用来安装。
+
+### 3. 从仓库编译
 
 ```bash
-# 指定模型提供商与模型名称，遵循 Genkit 插件路由规范
-./iroha --provider gemini --model gemini-2.5-flash
+git clone https://github.com/Planckbaka/iroha-code.git
+cd iroha-code
+go build -o iroha ./cmd/iroha
+./iroha -h
 ```
 
-或者随时输入以下命令进行手动配置与更新：
+### 4. 配置向导
+
+缺少 `~/.iroha.json` 时按空配置处理，不会直接退出。没有已保存的提供商、也没有 API Key 时，`iroha` 会打开配置向导，不会进入 TUI。配置文件不是合法 JSON 时仍会退出。`iroha -h` 不需要配置文件。
 
 ```bash
-./iroha --config
+iroha --provider gemini --model gemini-2.5-flash
+iroha --config
 ```
 
-> **🔑 支持的环境变量：**
+> **支持的环境变量：**
 > - Gemini: `GEMINI_API_KEY`
 > - Claude: `ANTHROPIC_API_KEY`
 > - OpenAI: `OPENAI_API_KEY`
 > - 智谱 GLM-4: `ZHIPU_API_KEY`
 > - DeepSeek: `DEEPSEEK_API_KEY`
 
-### 4. 离线仿真运行
+### 5. 打开 TUI
 
-如果您无需配置任何 API Key，也想立刻上手体验精美界面与确认流程，可以直接运行仿真模式：
+当前没有离线模型，也没有 `--provider simulate`。不带 Key 直接运行 `./iroha` 会停在配置向导。
+
+只想看到欢迎界面、先不发送任务时，传入真实的提供商名称、任意非空 key，以及模式参数。`--default` 会跳过权限选择屏：
 
 ```bash
-./iroha
+./iroha --provider openai --model gpt-4o-mini --apikey local-preview --default
 ```
+
+不带模式参数时，第一屏是 **Select Agent Permission Mode**。回车确认高亮的模式。
+
+`/help`、`/permission`、`/sessions`、`/doctor` 在本地渲染。提交任务会请求对应提供商。需要真实回答时使用真实 key：
+
+```bash
+export OPENAI_API_KEY="..."
+./iroha --provider openai --model gpt-4o-mini
+```
+
+欢迎卡片的文字（来自 `RenderWelcomeCard`，不是录屏）是：
+
+```
+Iroha Code  terminal coding agent
+
+  model  <model name>
+  mode   <permission mode>
+
+  Type a task, or use /help, /sessions, /permission
+```
+
+### 6. 30 秒 TUI 演示
+
+仓库里没有 GIF 或 WebM。预留路径是 `docs/media/tui-demo.gif`（或 `docs/media/tui-demo.webm`），这两个文件都还没有提交。说明见 [docs/media/README.md](docs/media/README.md)。
+
+用本地编译的 `./iroha`：
+
+1. `./iroha --provider openai --model gpt-4o-mini --apikey local-preview --default`
+2. 看欢迎卡片。
+3. 输入 `/help` 并回车。
+4. 输入 `/permission` 并回车，然后按 Esc。
+5. 按 Ctrl+C。
+
+之后可以用 [VHS](https://github.com/charmbracelet/vhs) 或 asciinema 录制，并把文件提交到预留路径。不要放一张假装是录屏的占位图。
 
 ---
 
@@ -123,7 +157,7 @@ go install github.com/Planckbaka/iroha-cli/cmd/agent-cli@latest
    ```
 2. 在 Genkit Dev 服务挂载下启动 Agent 客户端：
    ```bash
-   npx genkit start -- ./iroha
+   npx genkit start -- iroha
    ```
 3. 在浏览器中打开 **`http://localhost:4000`**。您将看到一个实时渲染的流式可观测仪表盘，展示每一步 tool_call、耗时甘特图及完整的历史 Trace 数据。
 
@@ -158,7 +192,7 @@ go install github.com/Planckbaka/iroha-cli/cmd/agent-cli@latest
 
 ```
                         ┌────────────────────────┐
-                        │     cmd/agent-cli      │  <-- CLI 配置与程序入口
+                        │       cmd/iroha        │  <-- CLI 配置与程序入口
                         └───────────┬────────────┘
                                     │
                         ┌───────────▼────────────┐
@@ -184,6 +218,29 @@ go install github.com/Planckbaka/iroha-cli/cmd/agent-cli@latest
 本仓库支持并在 CI 单元测试通过后鼓励使用 **Automerge (自动合并)**，以保证项目敏捷的开源迭代节奏。
 
 ---
+
+## 发布版本
+
+[`.github/workflows/release.yml`](.github/workflows/release.yml) 在推送匹配 `v*` 的 tag 时运行。它会先跑测试，再由 [GoReleaser](.goreleaser.yml) 发布 Linux 与 macOS（`amd64` 与 `arm64`）的 `iroha_<version>_<os>_<arch>.tar.gz`。压缩包里的二进制名是 `iroha`。
+
+这个仓库目前没有 GitHub Release。请等 module 路径 `github.com/Planckbaka/iroha-code` 进入 `main` 之后再打 tag。旧树上的 module 路径是 `iroha`，`go install` 拉不下来。
+
+在 `main` 上发布 `v0.1.0`：
+
+1. 打开 <https://github.com/Planckbaka/iroha-code/releases/new>。
+2. Tag 填 `v0.1.0`，目标分支选 `main`，并选择 **Create new tag on publish**。
+3. 标题写 `v0.1.0`，然后发布。
+
+或者在 `main` 的检出目录里：
+
+```bash
+git switch main
+git pull
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+推送 tag 会启动 Release workflow，并由它上传构建产物。
 
 ## 📄 开源许可证
 

@@ -8,7 +8,7 @@ An interactive, terminal-native AI coding agent CLI (binary: `iroha`). Bridges G
 ## Key Files
 | File | Description |
 |------|-------------|
-| `go.mod` | Module `iroha`, Go 1.26.1, direct deps: Charm stack, Firebase Genkit, Google ADK/GenAI, UUID, yaml |
+| `go.mod` | Module `github.com/Planckbaka/iroha-code`, Go 1.26.1, direct deps: Charm stack, Firebase Genkit, Google ADK/GenAI, UUID, yaml |
 | `system_prompt.md` | Default system prompt template loaded by the agent at runtime |
 | `.golangci.yml` | Linter config (errcheck, govet, revive, staticcheck) |
 | `.goreleaser.yml` | GoReleaser build and release configuration |
@@ -29,7 +29,7 @@ An interactive, terminal-native AI coding agent CLI (binary: `iroha`). Bridges G
 ## For AI Agents
 
 ### Working In This Directory
-- Build: `go build -o iroha ./cmd/agent-cli`
+- Build: `go build -o iroha ./cmd/iroha`
 - Test all: `go test ./...`
 - Test specific packages: `go test ./pkg/tui/ ./pkg/llm/ ./pkg/agent/`
 - Tidy modules: `go mod tidy`
