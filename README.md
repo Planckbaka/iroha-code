@@ -137,11 +137,26 @@ No GIF is stored in the repo. See [docs/media/README.md](docs/media/README.md).
 | `--default`, `-d` | Start in **default** mode and skip the mode screen |
 | `--print`, `-P` | Run one prompt with no TUI. The result is the only stdout. Status goes to stderr |
 | `--output-format` | With `--print`: `text` (default) or `json` |
+| `--version` | Print the build version and exit. `iroha version` does the same |
 | trailing words | The prompt. Without `--print` it is sent inside the TUI. With no mode flag, the mode is **default** |
 
 `--print` does not open the setup wizard. It needs a provider and API key from a flag, the environment, or `~/.iroha.json`. Tool calls that would ask in the TUI are denied. `--yes` is auto mode, and `-p` is read-only. `iroha -h` prints the JSON fields.
 
 `--teammate` and `--socket` start an internal child process. They are not a user-facing team command.
+
+### Version and update
+
+`iroha version` and `iroha --version` print the build version. Release archives from GoReleaser embed the git tag, commit, and date through `-X` on `pkg/version`. A binary from `go build` or `go install` prints `dev`.
+
+`iroha update` downloads the latest GitHub Release of `Planckbaka/iroha-code` for this OS and CPU. The archive name is `iroha_<version>_<os>_<arch>.tar.gz` (darwin/linux, amd64/arm64), the same pattern as [install.sh](install.sh). The command checks `checksums.txt` from that release, then replaces the current executable. `iroha update --check` prints the current and latest tags and does not download.
+
+```bash
+iroha version
+iroha update --check
+iroha update
+```
+
+`go install github.com/Planckbaka/iroha-code/cmd/iroha@latest` installs the latest module commit instead of the latest release asset. That binary reports `dev`. `iroha update` replaces it with the release binary. There is no Windows archive in `.goreleaser.yml`.
 
 ### Providers
 
@@ -186,6 +201,8 @@ Severe shell patterns (`sudo`, `rm -rf`, and the other deny rules) are denied be
 | `/help`, `/commands` | Print the help card. The card lists every name in the autocomplete menu, including names the handler does not run. |
 | `/permission` | Open the mode screen |
 | `/permission default\|plan\|auto` | Set that mode |
+| `/model` | Show the provider, the session model, and example names for that provider |
+| `/model <name>` | Switch the model for this session. The provider, API key, base URL, and API format stay as they are. `~/.iroha.json` is not rewritten |
 | `/rules` | Print the in-memory allow/deny rules |
 | `/stats` | Session id, model, mode, rounds, tokens, and a cost estimate |
 | `/sessions` | Session picker. Saved sessions are JSON files in `~/.iroha/sessions/` |
@@ -298,11 +315,13 @@ These names are unfinished or absent. `/help` and the slash menu still print som
 ## Layout
 
 ```
-cmd/iroha          flag parsing, config, TUI or headless launch, marketplace subcommand
+cmd/iroha          flag parsing, config, TUI or headless launch, marketplace, version, update
 pkg/agent          runner, permissions, hooks, memory, tools
 pkg/llm            provider adapters (direct HTTP, Genkit for Claude and Gemini)
 pkg/tui            terminal UI
-pkg/config         ~/.iroha.json and the setup wizard
+pkg/config         ~/.iroha.json, the setup wizard, and example model names
+pkg/version        build version string (ldflags)
+pkg/update         GitHub Release self-update
 pkg/marketplace    registry fetch, install, uninstall
 marketplace/       registry.json and the example skill and plugin
 ```

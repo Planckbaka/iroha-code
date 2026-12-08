@@ -39,6 +39,9 @@ An interactive, terminal-native AI coding agent CLI (binary: `iroha`). Bridges G
 - Marketplace config at `~/.iroha/marketplace.json` (`registry` URL or path). Default index: `https://raw.githubusercontent.com/Planckbaka/iroha-code/main/marketplace/registry.json`
 - `iroha marketplace list|search|install|uninstall` installs skills into `~/.iroha/skills/<id>/` and plugins into `~/.iroha/plugins/<id>/` (or the project `.iroha/` tree with `--scope project`). `/marketplace` runs the same commands in the TUI.
 - Headless: `iroha --print` / `-P` runs one prompt without the TUI. `--output-format text|json` shapes stdout. `-p` / `--plan` is plan mode, not print mode. `--last` and `--session` resume on that path.
+- `/model` lists the session model. `/model <name>` calls `CustomRunner.SwitchModel` for this process and does not rewrite `~/.iroha.json`.
+- `iroha version` and `iroha --version` print `pkg/version`. Release builds set it with ldflags in `.goreleaser.yml`. A plain `go build` prints `dev`.
+- `iroha update` downloads the latest GitHub Release archive for this OS/arch, checks `checksums.txt`, and replaces the current binary. `iroha update --check` does not download. `go install github.com/Planckbaka/iroha-code/cmd/iroha@latest` remains the module path.
 - Project-local state in `./.iroha/` (gitignored)
 
 ### Testing Requirements

@@ -131,8 +131,47 @@ func TestHelpDocumentsPrintNotOutOfScope(t *testing.T) {
 			t.Errorf("usage missing %q", want)
 		}
 	}
-	if strings.Contains(usage, "/model") {
-		t.Fatalf("usage claims /model:\n%s", usage)
+	for _, want := range []string{"--version", "iroha version", "iroha update", "--check", "/model"} {
+		if !strings.Contains(usage, want) {
+			t.Errorf("usage missing %q", want)
+		}
+	}
+}
+
+func TestVersionAndUpdateAreNotPrompts(t *testing.T) {
+	if !isVersionCommand([]string{"version"}) {
+		t.Fatal("expected version subcommand")
+	}
+	if isVersionCommand([]string{"--print", "version"}) || isVersionCommand([]string{"-P", "version"}) {
+		t.Fatal("a print prompt must not be treated as version")
+	}
+	if !isUpdateCommand([]string{"update", "--check"}) {
+		t.Fatal("expected update subcommand")
+	}
+	if isUpdateCommand([]string{"--print", "update"}) || isUpdateCommand([]string{"-p", "update"}) {
+		t.Fatal("a prompt must not be treated as update")
+	}
+
+	cfg, err := parseCLI([]string{"--version"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.ShowVersion {
+		t.Fatal("--version was not recorded")
+	}
+	printCfg, err := parseCLI([]string{"--print", "--version"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !printCfg.ShowVersion {
+		t.Fatal("--print --version should still request version and skip the prompt check")
+	}
+	planCfg, err := parseCLI([]string{"-p"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if planCfg.ShowVersion || planCfg.Print || !planCfg.Plan {
+		t.Fatalf("-p parsed as version=%v print=%v plan=%v", planCfg.ShowVersion, planCfg.Print, planCfg.Plan)
 	}
 }
 

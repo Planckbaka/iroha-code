@@ -15,6 +15,7 @@ type SlashMenuItem struct {
 // AllSlashCommands is the master list of all supported slash commands
 var AllSlashCommands = []SlashMenuItem{
 	{"/permission", "Select or switch permission level (plan | auto | default)"},
+	{"/model", "List or switch the model for this session (does not rewrite ~/.iroha.json)"},
 	{"/rules", "View current permission rules list"},
 	{"/hooks", "View or hot-reload Hook configuration (reload)"},
 	{"/memory", "View cross-session memory content"},

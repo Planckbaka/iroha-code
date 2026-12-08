@@ -10,6 +10,7 @@ Configuration management: loading from `~/.iroha.json`, saving, provider default
 | File | Description |
 |------|-------------|
 | `config.go` | `Config` struct, `LoadConfig`, `SaveConfig`, `RunConfigWizard`, `EstimateCost`, provider defaults map |
+| `models.go` | `SuggestedModels` — example model names for `/model`. Not a complete catalog |
 
 ## For AI Agents
 
