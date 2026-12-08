@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"iroha/pkg/llm"
+	"github.com/Planckbaka/iroha-code/pkg/llm"
 
 	"google.golang.org/adk/agent"
 	"google.golang.org/adk/agent/llmagent"

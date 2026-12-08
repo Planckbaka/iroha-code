@@ -1,4 +1,4 @@
-module iroha
+module github.com/Planckbaka/iroha-code
 
 go 1.26.1
 

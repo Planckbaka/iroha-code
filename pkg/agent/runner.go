@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"iroha/pkg/llm"
+	"github.com/Planckbaka/iroha-code/pkg/llm"
 
 	"github.com/firebase/genkit/go/core/api"
 	"github.com/firebase/genkit/go/genkit"

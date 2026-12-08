@@ -23,7 +23,7 @@
 
 | 项 | 值 |
 |----|-----|
-| 模块名 | `iroha` |
+| 模块名 | `github.com/Planckbaka/iroha-code` |
 | Go 版本 | 1.26.1 |
 | 源码行数 | ~16,200 行 (49 个 .go 文件) |
 | 测试行数 | ~3,900 行 (25 个 _test.go 文件) |
@@ -66,7 +66,7 @@
 ### 2.1 启动流程
 
 ```
-main.go (cmd/agent-cli/main.go)
+main.go (cmd/iroha/main.go)
   ├── 解析 CLI flags (provider, model, apikey, baseurl, api-format, etc.)
   ├── config.LoadConfig() → ~/.iroha.json
   ├── 解析优先级链: CLI flag > config file > env var > provider default

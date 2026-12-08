@@ -26,7 +26,7 @@ fi
 
 # Extract per-package coverage using go tool cover -func.
 # Output lines look like:
-#   iroha/pkg/agent/runner.go:45:          SomeFunc       72.1%
+#   github.com/Planckbaka/iroha-code/pkg/agent/runner.go:45:          SomeFunc       72.1%
 # We parse the last column (percentage) for each file in each package,
 # then compute a per-package average across all functions in that package.
 #
@@ -55,7 +55,7 @@ BEGIN {
         for (i = 1; i <= 4; i++) {
             pkg = pkgs[i]
             # Match lines for this package
-            if (index(line, "iroha/" pkg "/") > 0) {
+            if (index(line, "github.com/Planckbaka/iroha-code/" pkg "/") > 0) {
                 psum[pkg] += pct + 0
                 pcount[pkg]++
                 break

@@ -1,24 +1,31 @@
-project_name: agent-cli
+version: 2
+
+project_name: iroha
 
 builds:
-  - main: ./cmd/agent-cli
-    binary: agent-cli
+  - id: iroha
+    main: ./cmd/iroha
+    binary: iroha
+    env:
+      - CGO_ENABLED=0
     goos:
       - darwin
       - linux
     goarch:
       - amd64
       - arm64
+    ldflags:
+      - -s -w
 
 archives:
-  - format: tar.gz
+  - formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
 
 checksum:
   name_template: checksums.txt
 
 changelog:
-  sort: semver
+  sort: asc
   filters:
     exclude:
       - "^docs:"

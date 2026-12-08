@@ -1,7 +1,7 @@
 <!-- Parent: ../AGENTS.md -->
 <!-- Generated: 2026-06-05 | Updated: 2026-06-05 -->
 
-# agent-cli
+# iroha
 
 ## Purpose
 Primary CLI entry point. Resolves configuration (flags > env vars > config file > wizard), initializes the agent runner with LLM adapter and tools, and launches the Bubble Tea TUI. Also supports teammate mode for multi-agent IPC.
@@ -28,10 +28,10 @@ Primary CLI entry point. Resolves configuration (flags > env vars > config file 
 ## Dependencies
 
 ### Internal
-- `iroha/pkg/agent` — Runner creation, session service, teammate mode, permission modes
-- `iroha/pkg/config` — Config loading and interactive wizard
-- `iroha/pkg/llm` — Provider type constants, API format enum
-- `iroha/pkg/tui` — TUI model and program (Bubble Tea)
+- `github.com/Planckbaka/iroha-code/pkg/agent` — Runner creation, session service, teammate mode, permission modes
+- `github.com/Planckbaka/iroha-code/pkg/config` — Config loading and interactive wizard
+- `github.com/Planckbaka/iroha-code/pkg/llm` — Provider type constants, API format enum
+- `github.com/Planckbaka/iroha-code/pkg/tui` — TUI model and program (Bubble Tea)
 
 ### External
 - `github.com/google/uuid` — Session ID generation

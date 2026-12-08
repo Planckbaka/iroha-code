@@ -17,7 +17,7 @@ func TestProtocolManager_Lifecycle(t *testing.T) {
 	}
 
 	payload := map[string]any{
-		"plan": "Refactor cmd/agent-cli/main.go to move TUI into separate package.",
+		"plan": "Refactor cmd/iroha/main.go to move TUI into separate package.",
 		"risk": "medium",
 	}
 

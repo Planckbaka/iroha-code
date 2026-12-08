@@ -1,14 +1,21 @@
 #!/bin/sh
-# iroha-code One-line Installer
-# Automatically detects OS and CPU architecture, downloads the latest release from GitHub, and installs it.
+# iroha-code installer.
+# Installs the `iroha` command.
+#
+# When Go is on PATH, this runs:
+#   go install github.com/Planckbaka/iroha-code/cmd/iroha@latest
+# That path does not need a GitHub Release.
+#
+# When Go is missing, this downloads the latest GitHub Release asset
+# iroha_<version>_<os>_<arch>.tar.gz from Planckbaka/iroha-code.
+# If no release exists, the script exits. It does not invent a version tag.
 
-set -e
+set -eu
 
-# Repository configuration
-REPO="Planckbaka/iroha-cli"
+REPO="Planckbaka/iroha-code"
+MODULE="github.com/Planckbaka/iroha-code/cmd/iroha"
 BINARY_NAME="iroha"
 
-# Color support for beautiful logging
 reset="\033[0m"
 bold="\033[1m"
 green="\033[32m"
@@ -33,154 +40,118 @@ error() {
     exit 1
 }
 
-# 1. Detect Operating System and CPU architecture
-info "Detecting system environment..."
-OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
-ARCH="$(uname -m)"
-
-case "$OS" in
-    darwin)
-        PLATFORM="darwin"
-        ;;
-    linux)
-        PLATFORM="linux"
-        ;;
-    *)
-        error "Unsupported operating system: $OS. iroha currently supports macOS and Linux."
-        ;;
-esac
-
-case "$ARCH" in
-    x86_64|amd64)
-        CPU="amd64"
-        ;;
-    arm64|aarch64)
-        CPU="arm64"
-        ;;
-    *)
-        error "Unsupported CPU architecture: $ARCH. iroha supports amd64 (x86_64) and arm64."
-        ;;
-esac
-
-info "Detected platform: ${bold}${PLATFORM}/${CPU}${reset}"
-
-# 2. Fetch the latest release version from GitHub API
-info "Fetching latest release version from GitHub..."
-LATEST_RELEASE_URL="https://api.github.com/repos/${REPO}/releases/latest"
-
-# Attempt to fetch version using curl or wget
-if command -v curl >/dev/null 2>&1; then
-    VERSION_TAG=$(curl -s "$LATEST_RELEASE_URL" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
-elif command -v wget >/dev/null 2>&1; then
-    VERSION_TAG=$(wget -qO- "$LATEST_RELEASE_URL" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
-else
-    error "Either 'curl' or 'wget' is required to fetch release info. Please install one of them."
-fi
-
-if [ -z "$VERSION_TAG" ]; then
-    # Fallback to a default if API limits are hit
-    VERSION_TAG="v1.3.0"
-    warn "Could not fetch latest release tag due to rate-limiting; falling back to default: $VERSION_TAG"
-fi
-
-# Strip the leading 'v' for standard tarball naming if needed
-VERSION=$(echo "$VERSION_TAG" | sed 's/^v//')
-info "Target release: ${bold}${VERSION_TAG}${reset}"
-
-# 3. Construct download URL (assuming GoReleaser naming format: agent-cli_1.3.0_darwin_arm64.tar.gz)
-# We will align binary name template in GoReleaser to iroha, but for now we download the archive:
-ARCHIVE_NAME="agent-cli_${VERSION}_${PLATFORM}_${CPU}.tar.gz"
-DOWNLOAD_URL="https://github.com/FormatBaka/iroha-cli/releases/download/${VERSION_TAG}/${ARCHIVE_NAME}"
-
-# Fallback download URLs to Planckbaka repository as primary
-DOWNLOAD_URL="https://github.com/Planckbaka/iroha-cli/releases/download/${VERSION_TAG}/${ARCHIVE_NAME}"
-
-# Create temporary directory
-TMP_DIR=$(mktemp -d)
-clean_up() {
-    rm -rf "$TMP_DIR"
-}
-trap clean_up EXIT
-
-# 4. Download tarball
-info "Downloading archive from $DOWNLOAD_URL..."
-TARBALL_PATH="${TMP_DIR}/${ARCHIVE_NAME}"
-
-if command -v curl >/dev/null 2>&1; then
-    curl -SL --fail "$DOWNLOAD_URL" -o "$TARBALL_PATH" || error "Download failed. Please check your internet connection or the release link."
-elif command -v wget >/dev/null 2>&1; then
-    wget -q "$DOWNLOAD_URL" -O "$TARBALL_PATH" || error "Download failed. Please check your internet connection or the release link."
-fi
-
-# 5. Extract binary
-info "Extracting archive..."
-tar -xzf "$TARBALL_PATH" -C "$TMP_DIR"
-
-# Detect GoReleaser output naming: we compiled it as 'agent-cli' in goreleaser, let's verify if the file exists
-EXTRACTED_BINARY="${TMP_DIR}/agent-cli"
-if [ ! -f "$EXTRACTED_BINARY" ]; then
-    # Fallback checks
-    EXTRACTED_BINARY="${TMP_DIR}/iroha"
-    if [ ! -f "$EXTRACTED_BINARY" ]; then
-        # Search for any executable file in extraction folder
-        EXTRACTED_BINARY=$(find "$TMP_DIR" -type f -perm -u+x | head -n 1)
-    fi
-fi
-
-if [ -z "$EXTRACTED_BINARY" ] || [ ! -f "$EXTRACTED_BINARY" ]; then
-    error "Binary was not found in the downloaded archive."
-fi
-
-# 6. Determine installation directory (prefer user path ~/.local/bin or standard /usr/local/bin)
-if [ -d "$HOME/.local/bin" ]; then
-    INSTALL_DIR="$HOME/.local/bin"
-    SUDO=""
-elif [ -d "/usr/local/bin" ]; then
-    INSTALL_DIR="/usr/local/bin"
-    # Prompt for sudo if /usr/local/bin is not writable by current user
-    if [ -w "/usr/local/bin" ]; then
-        SUDO=""
+fetch_url() {
+    url="$1"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL "$url"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -qO- "$url"
     else
-        SUDO="sudo"
-        info "Write permissions to /usr/local/bin require administrative privileges."
+        error "curl or wget is required."
     fi
-else
-    # Fallback to local user path
-    INSTALL_DIR="$HOME/.local/bin"
-    mkdir -p "$INSTALL_DIR"
-    SUDO=""
-fi
+}
 
-TARGET_PATH="${INSTALL_DIR}/${BINARY_NAME}"
+install_with_go() {
+    info "Installing with Go: go install ${MODULE}@latest"
+    go install "${MODULE}@latest"
 
-info "Installing binary to ${bold}${TARGET_PATH}${reset}..."
-$SUDO cp "$EXTRACTED_BINARY" "$TARGET_PATH"
-$SUDO chmod +x "$TARGET_PATH"
+    gobin="$(go env GOBIN)"
+    if [ -z "$gobin" ]; then
+        gopath="$(go env GOPATH)"
+        gobin="${gopath}/bin"
+    fi
+    target="${gobin}/${BINARY_NAME}"
+    if [ ! -x "$target" ]; then
+        error "go install finished but ${target} is not executable."
+    fi
 
-# 7. Post-install verification
-success "iroha code has been successfully installed!"
-printf "\n"
-printf "  ${bold}Binary Location:${reset} %s\n" "$TARGET_PATH"
-printf "  ${bold}Version Installed:${reset} %s\n" "$VERSION_TAG"
-printf "\n"
-
-# Verify if target path is in $PATH
-if ! echo "$PATH" | grep -q "$INSTALL_DIR"; then
-    warn "The directory '${INSTALL_DIR}' is not in your current PATH environment variable."
-    case "$SHELL" in
-        */zsh)
-            printf "  Please add the following line to your ~/.zshrc:\n"
-            printf "  ${bold}export PATH=\"\$PATH:%s\"${reset}\n\n" "$INSTALL_DIR"
-            ;;
-        */bash)
-            printf "  Please add the following line to your ~/.bashrc or ~/.bash_profile:\n"
-            printf "  ${bold}export PATH=\"\$PATH:%s\"${reset}\n\n" "$INSTALL_DIR"
-            ;;
+    success "iroha is installed."
+    printf "\n"
+    printf "  ${bold}Binary:${reset} %s\n" "$target"
+    printf "  ${bold}Module:${reset} %s\n\n" "$MODULE"
+    case ":$PATH:" in
+        *":${gobin}:"*) ;;
         *)
-            printf "  Please append '%s' to your PATH variable in your profile config.\n\n" "$INSTALL_DIR"
+            warn "${gobin} is not on PATH."
+            printf "  export PATH=\"\$PATH:%s\"\n\n" "$gobin"
             ;;
     esac
-fi
+    printf "Start the agent with:\n"
+    printf "  ${green}${bold}iroha${reset}\n\n"
+    printf "No API key opens the setup wizard. There is no offline model.\n"
+    printf "Preview the TUI without sending a prompt:\n"
+    printf "  iroha --provider openai --model gpt-4o-mini --apikey local-preview --default\n\n"
+}
 
-printf "To start using the interactive agent copilot, simply type:\n"
-printf "  ${green}${bold}iroha${reset}\n\n"
+install_from_release() {
+    info "Go is not installed. Looking up the latest GitHub Release..."
+    if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
+        error "curl or wget is required to download a release, or install Go and rerun this script."
+    fi
+    latest_json="$(fetch_url "https://api.github.com/repos/${REPO}/releases/latest" || true)"
+    version_tag="$(printf '%s\n' "$latest_json" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)"
+    if [ -z "$version_tag" ]; then
+        error "No GitHub Release exists for ${REPO} yet. Install Go 1.26 or newer, then run: go install ${MODULE}@latest"
+    fi
+
+    os_name="$(uname -s | tr '[:upper:]' '[:lower:]')"
+    arch_name="$(uname -m)"
+    case "$os_name" in
+        darwin) platform="darwin" ;;
+        linux) platform="linux" ;;
+        *) error "Unsupported operating system: ${os_name}. iroha releases support macOS and Linux." ;;
+    esac
+    case "$arch_name" in
+        x86_64|amd64) cpu="amd64" ;;
+        arm64|aarch64) cpu="arm64" ;;
+        *) error "Unsupported CPU architecture: ${arch_name}. iroha releases support amd64 and arm64." ;;
+    esac
+
+    version="$(printf '%s\n' "$version_tag" | sed 's/^v//')"
+    archive="iroha_${version}_${platform}_${cpu}.tar.gz"
+    download_url="https://github.com/${REPO}/releases/download/${version_tag}/${archive}"
+
+    tmp_dir="$(mktemp -d)"
+    trap 'rm -rf "$tmp_dir"' EXIT
+    info "Downloading ${download_url}"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fL "$download_url" -o "${tmp_dir}/${archive}" || error "Download failed. The ${version_tag} release may not include ${archive}."
+    else
+        wget -q "$download_url" -O "${tmp_dir}/${archive}" || error "Download failed. The ${version_tag} release may not include ${archive}."
+    fi
+
+    tar -xzf "${tmp_dir}/${archive}" -C "$tmp_dir"
+    extracted="${tmp_dir}/${BINARY_NAME}"
+    if [ ! -f "$extracted" ]; then
+        extracted="$(find "$tmp_dir" -type f -name "$BINARY_NAME" | head -n 1)"
+    fi
+    if [ -z "$extracted" ] || [ ! -f "$extracted" ]; then
+        error "The archive did not contain a binary named ${BINARY_NAME}."
+    fi
+
+    if [ -d "$HOME/.local/bin" ] || mkdir -p "$HOME/.local/bin"; then
+        install_dir="$HOME/.local/bin"
+    else
+        error "Could not create ${HOME}/.local/bin."
+    fi
+    target="${install_dir}/${BINARY_NAME}"
+    cp "$extracted" "$target"
+    chmod +x "$target"
+
+    success "iroha ${version_tag} is installed."
+    printf "\n  ${bold}Binary:${reset} %s\n\n" "$target"
+    case ":$PATH:" in
+        *":${install_dir}:"*) ;;
+        *)
+            warn "${install_dir} is not on PATH."
+            printf "  export PATH=\"\$PATH:%s\"\n\n" "$install_dir"
+            ;;
+    esac
+    printf "Start the agent with:\n  ${green}${bold}iroha${reset}\n\n"
+}
+
+if command -v go >/dev/null 2>&1; then
+    install_with_go
+else
+    install_from_release
+fi

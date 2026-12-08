@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"iroha/pkg/config"
+	"github.com/Planckbaka/iroha-code/pkg/config"
 )
 
 func pathToURI(path string) string {

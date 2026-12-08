@@ -3,11 +3,17 @@ package config
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 )
+
+// ErrNoConfigFile is returned by LoadConfig when neither ~/.iroha.json nor a
+// legacy ~/.go-claude.json file exists. Callers that have CLI flags or that
+// launch the setup wizard can continue with an empty Config.
+var ErrNoConfigFile = errors.New("no configuration file found")
 
 // ProviderDefaultConfig holds per-provider default values
 type ProviderDefaultConfig struct {
@@ -91,7 +97,7 @@ func LoadConfig() (*Config, error) {
 					return nil, writeErr
 				}
 			} else {
-				return nil, fmt.Errorf("no configuration file found at %s; run with --config flag to set up a provider", path)
+				return nil, fmt.Errorf("%w at %s; run with --config flag to set up a provider", ErrNoConfigFile, path)
 			}
 		} else {
 			return nil, err

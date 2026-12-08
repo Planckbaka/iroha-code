@@ -69,8 +69,8 @@ Implements the full terminal UI for the Iroha Code agent. Built on a custom reta
 - `github.com/charmbracelet/x/ansi` — ANSI string width/stripping utilities
 - `github.com/muesli/termenv` — terminal color profile detection
 - `golang.org/x/term` — raw terminal mode
-- `iroha/pkg/agent` — agent runner, permission manager, tool status, session service, bridge channels
-- `iroha/pkg/config` — cost estimation, config loading
+- `github.com/Planckbaka/iroha-code/pkg/agent` — agent runner, permission manager, tool status, session service, bridge channels
+- `github.com/Planckbaka/iroha-code/pkg/config` — cost estimation, config loading
 - `google.golang.org/adk/session` — session event types
 
 _Updated: 2026-06-05_

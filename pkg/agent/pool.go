@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"iroha/pkg/llm"
+	"github.com/Planckbaka/iroha-code/pkg/llm"
 
 	"github.com/firebase/genkit/go/genkit"
 	"google.golang.org/adk/agent"

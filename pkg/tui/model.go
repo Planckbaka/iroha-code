@@ -3,7 +3,7 @@ package tui
 import (
 	"regexp"
 
-	"iroha/pkg/agent"
+	"github.com/Planckbaka/iroha-code/pkg/agent"
 )
 
 // SlashMenuItem represents a single slash command entry in the popup menu

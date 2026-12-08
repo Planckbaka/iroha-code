@@ -13,7 +13,7 @@ import (
 	"golang.org/x/net/html"
 	"google.golang.org/adk/tool"
 
-	"iroha/pkg/config"
+	"github.com/Planckbaka/iroha-code/pkg/config"
 )
 
 type WebFetchArgs struct {

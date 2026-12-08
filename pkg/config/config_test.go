@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -230,6 +231,9 @@ func TestLoadConfig(t *testing.T) {
 		// Verify it's a "file not found" style error message
 		if !strings.Contains(err.Error(), "no configuration file found") {
 			t.Errorf("expected 'no configuration file found' in error, got %v", err)
+		}
+		if !errors.Is(err, ErrNoConfigFile) {
+			t.Errorf("expected ErrNoConfigFile, got %v", err)
 		}
 	})
 
