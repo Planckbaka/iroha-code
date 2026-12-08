@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	adkagent "google.golang.org/adk/agent"
@@ -46,13 +47,16 @@ func (m *mockToolContext) UserContent() *genai.Content                          
 func (m *mockToolContext) UserID() string                                       { return "" }
 
 // mockLSPServer simulates the gopls JSON-RPC 2.0 stdio behavior.
+// It must not touch *testing.T: run outlives the test body, and t.Logf
+// races with the unsynchronized t.done write in testing.tRunner.
 type mockLSPServer struct {
 	reader io.ReadCloser
 	writer io.WriteCloser
-	t      *testing.T
+	wg     sync.WaitGroup
 }
 
 func (s *mockLSPServer) run() {
+	defer s.wg.Done()
 	defer s.reader.Close()
 	defer s.writer.Close()
 
@@ -93,7 +97,6 @@ func (s *mockLSPServer) run() {
 			Params  json.RawMessage `json:"params"`
 		}
 		if err := json.Unmarshal(payload, &req); err != nil {
-			s.t.Logf("mock server unmarshal request error: %v", err)
 			continue
 		}
 
@@ -152,7 +155,6 @@ func (s *mockLSPServer) run() {
 
 		resBytes, err := json.Marshal(result)
 		if err != nil {
-			s.t.Logf("mock server marshal result error: %v", err)
 			continue
 		}
 
@@ -163,13 +165,11 @@ func (s *mockLSPServer) run() {
 		}
 		respPayload, err := json.Marshal(resp)
 		if err != nil {
-			s.t.Logf("mock server marshal response error: %v", err)
 			continue
 		}
 
 		_, err = fmt.Fprintf(s.writer, "Content-Length: %d\r\n\r\n%s", len(respPayload), string(respPayload))
 		if err != nil {
-			s.t.Logf("mock server write response error: %v", err)
 			return
 		}
 	}
@@ -194,11 +194,18 @@ func setupMockLSPClientForLang(t *testing.T, workdir, language string) (*LSPClie
 	server := &mockLSPServer{
 		reader: inReader,
 		writer: outWriter,
-		t:      t,
 	}
+	server.wg.Add(1)
 
 	go client.readLoop()
 	go server.run()
+
+	// Cleanup runs before testing sets t.done. Close the pipes so run
+	// returns, then wait so the mock is gone before the test is marked done.
+	t.Cleanup(func() {
+		client.Close()
+		server.wg.Wait()
+	})
 
 	key := lspClientKey(workdir, language)
 	lspClientsMu.Lock()
