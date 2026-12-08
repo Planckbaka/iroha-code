@@ -75,14 +75,14 @@ func TestEstimateEventTextLen(t *testing.T) {
 		{"nil_event", []*session.Event{nil}, 0},
 		{"single_event_with_content", []*session.Event{
 			func() *session.Event {
-				ev := session.NewEvent("inv-1")
+				ev := session.NewEventWithContext(context.Background(), "inv-1")
 				ev.Content = &genai.Content{Parts: []*genai.Part{{Text: "hello world"}}}
 				return ev
 			}(),
 		}, 22},
 		{"event_with_llm_response_content", []*session.Event{
 			func() *session.Event {
-				ev := session.NewEvent("inv-2")
+				ev := session.NewEventWithContext(context.Background(), "inv-2")
 				ev.LLMResponse = model.LLMResponse{
 					Content: &genai.Content{Parts: []*genai.Part{{Text: "response text"}}},
 				}
@@ -91,12 +91,12 @@ func TestEstimateEventTextLen(t *testing.T) {
 		}, 26},
 		{"mixed_events", []*session.Event{
 			func() *session.Event {
-				ev := session.NewEvent("inv-3")
+				ev := session.NewEventWithContext(context.Background(), "inv-3")
 				ev.Content = &genai.Content{Parts: []*genai.Part{{Text: "user"}}}
 				return ev
 			}(),
 			func() *session.Event {
-				ev := session.NewEvent("inv-4")
+				ev := session.NewEventWithContext(context.Background(), "inv-4")
 				ev.LLMResponse = model.LLMResponse{
 					Content: &genai.Content{Parts: []*genai.Part{{Text: "assistant"}}},
 				}
@@ -105,7 +105,7 @@ func TestEstimateEventTextLen(t *testing.T) {
 		}, 8 + 18},
 		{"nil_parts_in_content", []*session.Event{
 			func() *session.Event {
-				ev := session.NewEvent("inv-5")
+				ev := session.NewEventWithContext(context.Background(), "inv-5")
 				ev.Content = &genai.Content{}
 				return ev
 			}(),
@@ -130,14 +130,14 @@ func TestGetFirstPrompt(t *testing.T) {
 		{"empty_events", []*session.Event{}, "New Session"},
 		{"normal_short", []*session.Event{
 			func() *session.Event {
-				ev := session.NewEvent("inv")
+				ev := session.NewEventWithContext(context.Background(), "inv")
 				ev.Content = &genai.Content{Parts: []*genai.Part{{Text: "Hello"}}}
 				return ev
 			}(),
 		}, "Hello"},
 		{"long_text_truncated", []*session.Event{
 			func() *session.Event {
-				ev := session.NewEvent("inv")
+				ev := session.NewEventWithContext(context.Background(), "inv")
 				longText := strings.Repeat("a", 100)
 				ev.Content = &genai.Content{Parts: []*genai.Part{{Text: longText}}}
 				return ev
@@ -145,7 +145,7 @@ func TestGetFirstPrompt(t *testing.T) {
 		}, strings.Repeat("a", 57) + "..."},
 		{"exactly_60_chars", []*session.Event{
 			func() *session.Event {
-				ev := session.NewEvent("inv")
+				ev := session.NewEventWithContext(context.Background(), "inv")
 				text60 := strings.Repeat("x", 60)
 				ev.Content = &genai.Content{Parts: []*genai.Part{{Text: text60}}}
 				return ev
@@ -153,21 +153,21 @@ func TestGetFirstPrompt(t *testing.T) {
 		}, strings.Repeat("x", 60)},
 		{"whitespace_only_falls_through", []*session.Event{
 			func() *session.Event {
-				ev := session.NewEvent("inv")
+				ev := session.NewEventWithContext(context.Background(), "inv")
 				ev.Content = &genai.Content{Parts: []*genai.Part{{Text: "   "}}}
 				return ev
 			}(),
 		}, "New Session"},
 		{"background_results_prefix_skipped", []*session.Event{
 			func() *session.Event {
-				ev := session.NewEvent("inv")
+				ev := session.NewEventWithContext(context.Background(), "inv")
 				ev.Content = &genai.Content{Parts: []*genai.Part{{Text: "<background-results>\n  <task id=\"t1\"/>\n</background-results>\nreal prompt here"}}}
 				return ev
 			}(),
 		}, "real prompt here"},
 		{"empty_part_skipped", []*session.Event{
 			func() *session.Event {
-				ev := session.NewEvent("inv")
+				ev := session.NewEventWithContext(context.Background(), "inv")
 				ev.Content = &genai.Content{Parts: []*genai.Part{{Text: ""}, {Text: "second part"}}}
 				return ev
 			}(),
@@ -270,7 +270,7 @@ func TestValidateResume(t *testing.T) {
 		{
 			"no_cwd",
 			SerializedSession{
-				Events: []*session.Event{session.NewEvent("inv")},
+				Events: []*session.Event{session.NewEventWithContext(context.Background(), "inv")},
 				State:  map[string]any{"k": "v"},
 			},
 			1, "no CWD",
@@ -279,7 +279,7 @@ func TestValidateResume(t *testing.T) {
 			"cwd_not_exist",
 			SerializedSession{
 				CWD:    nonExistentCWD,
-				Events: []*session.Event{session.NewEvent("inv")},
+				Events: []*session.Event{session.NewEventWithContext(context.Background(), "inv")},
 				State:  map[string]any{"k": "v"},
 			},
 			1, "no longer exists",
@@ -288,7 +288,7 @@ func TestValidateResume(t *testing.T) {
 			"no_state",
 			SerializedSession{
 				CWD:    existingCWD,
-				Events: []*session.Event{session.NewEvent("inv")},
+				Events: []*session.Event{session.NewEventWithContext(context.Background(), "inv")},
 			},
 			1, "no state",
 		},
@@ -296,7 +296,7 @@ func TestValidateResume(t *testing.T) {
 			"compaction_archive_missing",
 			SerializedSession{
 				CWD:                   existingCWD,
-				Events:                []*session.Event{session.NewEvent("inv")},
+				Events:                []*session.Event{session.NewEventWithContext(context.Background(), "inv")},
 				State:                 map[string]any{"k": "v"},
 				CompactionArchivePath: filepath.Join(tmpDir, "missing.jsonl"),
 			},
@@ -306,7 +306,7 @@ func TestValidateResume(t *testing.T) {
 			"all_valid",
 			SerializedSession{
 				CWD:    existingCWD,
-				Events: []*session.Event{session.NewEvent("inv")},
+				Events: []*session.Event{session.NewEventWithContext(context.Background(), "inv")},
 				State:  map[string]any{"k": "v"},
 			},
 			0, "",
@@ -364,7 +364,7 @@ func TestPersistentSessionService(t *testing.T) {
 	}
 
 	// Test 2: Append Event
-	ev := session.NewEvent("inv-1")
+	ev := session.NewEventWithContext(context.Background(), "inv-1")
 	ev.Author = "user"
 	ev.Timestamp = time.Now()
 

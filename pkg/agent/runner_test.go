@@ -15,6 +15,7 @@ import (
 
 	"github.com/Planckbaka/iroha-code/pkg/llm"
 
+	"google.golang.org/adk/agent"
 	"google.golang.org/adk/model"
 	"google.golang.org/adk/session"
 	"google.golang.org/adk/tool"
@@ -24,7 +25,7 @@ import (
 // mockTool implements the adkRunnableTool interface and tool.Tool for testing.
 type mockTool struct {
 	name    string
-	runFunc func(ctx tool.Context, args any) (map[string]any, error)
+	runFunc func(ctx agent.ToolContext, args any) (map[string]any, error)
 }
 
 func (m *mockTool) Name() string {
@@ -39,7 +40,7 @@ func (m *mockTool) IsLongRunning() bool {
 	return false
 }
 
-func (m *mockTool) Run(ctx tool.Context, args any) (map[string]any, error) {
+func (m *mockTool) Run(ctx agent.ToolContext, args any) (map[string]any, error) {
 	if m.runFunc != nil {
 		return m.runFunc(ctx, args)
 	}

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"google.golang.org/adk/tool"
+	"google.golang.org/adk/agent"
 )
 
 type SpawnTeammateArgs struct {
@@ -19,7 +19,7 @@ type SpawnTeammateResult struct {
 	Message string `json:"message"`
 }
 
-func SpawnTeammateHandler(ctx tool.Context, args SpawnTeammateArgs) (SpawnTeammateResult, error) {
+func SpawnTeammateHandler(ctx agent.ToolContext, args SpawnTeammateArgs) (SpawnTeammateResult, error) {
 	_, err := GlobalTeamManager.RegisterTeammate(args.Name, args.Role, args.SystemPrompt, args.AgentType)
 	if err != nil {
 		return SpawnTeammateResult{Success: false}, WrapToolError("spawn_teammate", args, err)
@@ -37,7 +37,7 @@ type ListTeammatesResult struct {
 	Teammates []Teammate `json:"teammates"`
 }
 
-func ListTeammatesHandler(ctx tool.Context, args ListTeammatesArgs) (ListTeammatesResult, error) {
+func ListTeammatesHandler(ctx agent.ToolContext, args ListTeammatesArgs) (ListTeammatesResult, error) {
 	list, err := GlobalTeamManager.ListTeammates()
 	if err != nil {
 		return ListTeammatesResult{}, WrapToolError("list_teammates", args, err)
@@ -55,7 +55,7 @@ type SendMessageResult struct {
 	Message string `json:"message"`
 }
 
-func SendMessageHandler(ctx tool.Context, args SendMessageArgs) (SendMessageResult, error) {
+func SendMessageHandler(ctx agent.ToolContext, args SendMessageArgs) (SendMessageResult, error) {
 	msg := TeamMessage{
 		Sender:    "agent",
 		Content:   args.Content,
@@ -76,7 +76,7 @@ type ReadInboxResult struct {
 	Messages []TeamMessage `json:"messages"`
 }
 
-func ReadInboxHandler(ctx tool.Context, args ReadInboxArgs) (ReadInboxResult, error) {
+func ReadInboxHandler(ctx agent.ToolContext, args ReadInboxArgs) (ReadInboxResult, error) {
 	msgs, err := GlobalTeamManager.ReadAndClearInbox(args.Name)
 	if err != nil {
 		return ReadInboxResult{}, WrapToolError("read_inbox", args, err)
@@ -93,7 +93,7 @@ type BroadcastResult struct {
 	Message string `json:"message"`
 }
 
-func BroadcastHandler(ctx tool.Context, args BroadcastArgs) (BroadcastResult, error) {
+func BroadcastHandler(ctx agent.ToolContext, args BroadcastArgs) (BroadcastResult, error) {
 	err := GlobalTeamManager.Broadcast("agent", args.Content)
 	if err != nil {
 		return BroadcastResult{Success: false}, WrapToolError("broadcast", args, err)
@@ -114,7 +114,7 @@ type ProtocolShutdownRequestResult struct {
 	Status    string `json:"status"`
 }
 
-func ProtocolShutdownRequestHandler(ctx tool.Context, args ProtocolShutdownRequestArgs) (ProtocolShutdownRequestResult, error) {
+func ProtocolShutdownRequestHandler(ctx agent.ToolContext, args ProtocolShutdownRequestArgs) (ProtocolShutdownRequestResult, error) {
 	req, err := GlobalProtocolManager.CreateRequest("shutdown", args.Sender, args.Receiver, map[string]any{"reason": args.Reason})
 	if err != nil {
 		return ProtocolShutdownRequestResult{}, WrapToolError("protocol_shutdown_request", args, err)
@@ -133,7 +133,7 @@ type ProtocolShutdownResponseResult struct {
 	Status  string `json:"status"`
 }
 
-func ProtocolShutdownResponseHandler(ctx tool.Context, args ProtocolShutdownResponseArgs) (ProtocolShutdownResponseResult, error) {
+func ProtocolShutdownResponseHandler(ctx agent.ToolContext, args ProtocolShutdownResponseArgs) (ProtocolShutdownResponseResult, error) {
 	req, err := GlobalProtocolManager.RespondToRequest(args.RequestID, args.Approved, args.Comment)
 	if err != nil {
 		return ProtocolShutdownResponseResult{}, WrapToolError("protocol_shutdown_response", args, err)
@@ -152,7 +152,7 @@ type ProtocolPlanApprovalRequestResult struct {
 	Status    string `json:"status"`
 }
 
-func ProtocolPlanApprovalRequestHandler(ctx tool.Context, args ProtocolPlanApprovalRequestArgs) (ProtocolPlanApprovalRequestResult, error) {
+func ProtocolPlanApprovalRequestHandler(ctx agent.ToolContext, args ProtocolPlanApprovalRequestArgs) (ProtocolPlanApprovalRequestResult, error) {
 	req, err := GlobalProtocolManager.CreateRequest("plan_approval", args.Sender, args.Receiver, map[string]any{"plan": args.Plan})
 	if err != nil {
 		return ProtocolPlanApprovalRequestResult{}, WrapToolError("protocol_plan_approval_request", args, err)
@@ -171,7 +171,7 @@ type ProtocolPlanApprovalResponseResult struct {
 	Status  string `json:"status"`
 }
 
-func ProtocolPlanApprovalResponseHandler(ctx tool.Context, args ProtocolPlanApprovalResponseArgs) (ProtocolPlanApprovalResponseResult, error) {
+func ProtocolPlanApprovalResponseHandler(ctx agent.ToolContext, args ProtocolPlanApprovalResponseArgs) (ProtocolPlanApprovalResponseResult, error) {
 	req, err := GlobalProtocolManager.RespondToRequest(args.RequestID, args.Approved, args.Comment)
 	if err != nil {
 		return ProtocolPlanApprovalResponseResult{}, WrapToolError("protocol_plan_approval_response", args, err)
@@ -190,7 +190,7 @@ type AgentClaimTaskResult struct {
 	ClaimedTasks []string `json:"claimed_tasks"`
 }
 
-func AgentClaimTaskHandler(ctx tool.Context, args AgentClaimTaskArgs) (AgentClaimTaskResult, error) {
+func AgentClaimTaskHandler(ctx agent.ToolContext, args AgentClaimTaskArgs) (AgentClaimTaskResult, error) {
 	claimed, err := GlobalAutonomyManager.AutoClaimTasks(args.TeammateName, args.Keywords)
 	if err != nil {
 		return AgentClaimTaskResult{}, WrapToolError("agent_claim_task", args, err)
@@ -207,7 +207,7 @@ type AgentSetStateResult struct {
 	State   string `json:"state"`
 }
 
-func AgentSetStateHandler(ctx tool.Context, args AgentSetStateArgs) (AgentSetStateResult, error) {
+func AgentSetStateHandler(ctx agent.ToolContext, args AgentSetStateArgs) (AgentSetStateResult, error) {
 	s := AgentState(args.State)
 	if s != StateWork && s != StateIdle {
 		return AgentSetStateResult{Success: false}, fmt.Errorf("invalid agent state: %s (must be WORK or IDLE)", args.State)

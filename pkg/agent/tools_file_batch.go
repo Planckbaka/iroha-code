@@ -5,7 +5,7 @@ import (
 	"os"
 	"strings"
 
-	"google.golang.org/adk/tool"
+	"google.golang.org/adk/agent"
 )
 
 // 6. file_edit_batch (atomic multi-edit with rollback)
@@ -19,7 +19,7 @@ type FileEditBatchResult struct {
 	Diffs   []string `json:"diffs"`
 }
 
-func FileEditBatchHandler(ctx tool.Context, args FileEditBatchArgs) (FileEditBatchResult, error) {
+func FileEditBatchHandler(ctx agent.ToolContext, args FileEditBatchArgs) (FileEditBatchResult, error) {
 	if len(args.Edits) == 0 {
 		return FileEditBatchResult{}, fmt.Errorf("edits list must not be empty")
 	}

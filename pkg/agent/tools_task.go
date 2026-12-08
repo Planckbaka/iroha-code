@@ -3,7 +3,7 @@ package agent
 import (
 	"fmt"
 
-	"google.golang.org/adk/tool"
+	"google.golang.org/adk/agent"
 )
 
 // TaskCreateArgs represents arguments for task_create tool.
@@ -22,7 +22,7 @@ type TaskCreateResult struct {
 	Message string `json:"message"`
 }
 
-func TaskCreateHandler(ctx tool.Context, args TaskCreateArgs) (TaskCreateResult, error) {
+func TaskCreateHandler(ctx agent.ToolContext, args TaskCreateArgs) (TaskCreateResult, error) {
 	status := args.Status
 	if status == "" {
 		status = "pending"
@@ -62,7 +62,7 @@ type TaskUpdateResult struct {
 	Message string `json:"message"`
 }
 
-func TaskUpdateHandler(ctx tool.Context, args TaskUpdateArgs) (TaskUpdateResult, error) {
+func TaskUpdateHandler(ctx agent.ToolContext, args TaskUpdateArgs) (TaskUpdateResult, error) {
 	existing, err := GlobalTaskManager.GetTask(args.ID)
 	if err != nil {
 		return TaskUpdateResult{Success: false, Message: fmt.Sprintf("Task not found: %s", args.ID)}, WrapToolError("task_update", args, err)
@@ -100,7 +100,7 @@ type TaskListResult struct {
 	Tasks []*TaskRecord `json:"tasks"`
 }
 
-func TaskListHandler(ctx tool.Context, args TaskListArgs) (TaskListResult, error) {
+func TaskListHandler(ctx agent.ToolContext, args TaskListArgs) (TaskListResult, error) {
 	tasks, err := GlobalTaskManager.ListTasks()
 	if err != nil {
 		return TaskListResult{}, WrapToolError("task_list", args, err)
@@ -117,7 +117,7 @@ type TaskGetResult struct {
 	Task *TaskRecord `json:"task"`
 }
 
-func TaskGetHandler(ctx tool.Context, args TaskGetArgs) (TaskGetResult, error) {
+func TaskGetHandler(ctx agent.ToolContext, args TaskGetArgs) (TaskGetResult, error) {
 	task, err := GlobalTaskManager.GetTask(args.ID)
 	if err != nil {
 		return TaskGetResult{}, WrapToolError("task_get", args, err)

@@ -7,12 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"google.golang.org/adk/tool"
+	"google.golang.org/adk/agent"
 )
 
 // ─── SWE Tools Handlers ──────────────────────────────────────────────────
 
-func LSPGotoDefinitionHandler(ctx tool.Context, args LSPGotoDefinitionArgs) (LSPGotoDefinitionResult, error) {
+func LSPGotoDefinitionHandler(ctx agent.ToolContext, args LSPGotoDefinitionArgs) (LSPGotoDefinitionResult, error) {
 	resolvedPath := resolvePath(ctx, args.Path)
 	if err := validateSandboxPath(ctx, resolvedPath); err != nil {
 		return LSPGotoDefinitionResult{Success: false}, err
@@ -68,7 +68,7 @@ func LSPGotoDefinitionHandler(ctx tool.Context, args LSPGotoDefinitionArgs) (LSP
 	}, nil
 }
 
-func LSPFindReferencesHandler(ctx tool.Context, args LSPFindReferencesArgs) (LSPFindReferencesResult, error) {
+func LSPFindReferencesHandler(ctx agent.ToolContext, args LSPFindReferencesArgs) (LSPFindReferencesResult, error) {
 	resolvedPath := resolvePath(ctx, args.Path)
 	if err := validateSandboxPath(ctx, resolvedPath); err != nil {
 		return LSPFindReferencesResult{Success: false}, err
@@ -139,7 +139,7 @@ func LSPFindReferencesHandler(ctx tool.Context, args LSPFindReferencesArgs) (LSP
 	}, nil
 }
 
-func LSPDocumentSymbolsHandler(ctx tool.Context, args LSPDocumentSymbolsArgs) (LSPDocumentSymbolsResult, error) {
+func LSPDocumentSymbolsHandler(ctx agent.ToolContext, args LSPDocumentSymbolsArgs) (LSPDocumentSymbolsResult, error) {
 	resolvedPath := resolvePath(ctx, args.Path)
 	if err := validateSandboxPath(ctx, resolvedPath); err != nil {
 		return LSPDocumentSymbolsResult{Success: false}, err
@@ -215,7 +215,7 @@ func flattenDocumentSymbols(symbols []lspDocumentSymbol) []FlatSymbol {
 
 // ─── lsp_hover ──────────────────────────────────────────────────────────
 
-func LSPHoverHandler(ctx tool.Context, args LSPHoverArgs) (LSPHoverResult, error) {
+func LSPHoverHandler(ctx agent.ToolContext, args LSPHoverArgs) (LSPHoverResult, error) {
 	resolvedPath := resolvePath(ctx, args.File)
 	if err := validateSandboxPath(ctx, resolvedPath); err != nil {
 		return LSPHoverResult{}, err
@@ -310,7 +310,7 @@ func formatHoverContents(raw json.RawMessage) string {
 
 // ─── lsp_diagnostics ────────────────────────────────────────────────────
 
-func LSPDiagnosticsHandler(ctx tool.Context, args LSPDiagnosticsArgs) (LSPDiagnosticsResult, error) {
+func LSPDiagnosticsHandler(ctx agent.ToolContext, args LSPDiagnosticsArgs) (LSPDiagnosticsResult, error) {
 	resolvedPath := resolvePath(ctx, args.File)
 	if err := validateSandboxPath(ctx, resolvedPath); err != nil {
 		return LSPDiagnosticsResult{}, err

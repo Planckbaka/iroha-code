@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"strings"
 
-	"google.golang.org/adk/tool"
+	"google.golang.org/adk/agent"
 )
 
 // 3. list_directory
@@ -21,7 +21,7 @@ type ListDirResult struct {
 	Entries []string `json:"entries" description:"List of directory entries (subdirectories have / suffix)"`
 }
 
-func ListDirHandler(ctx tool.Context, args ListDirArgs) (ListDirResult, error) {
+func ListDirHandler(ctx agent.ToolContext, args ListDirArgs) (ListDirResult, error) {
 	if args.Path == "" {
 		args.Path = "."
 	}
@@ -101,7 +101,7 @@ var grepExcludedDirs = map[string]bool{
 
 const maxGrepFileSize = 1 * 1024 * 1024 // 1MB
 
-func GrepHandler(ctx tool.Context, args GrepArgs) (GrepResult, error) {
+func GrepHandler(ctx agent.ToolContext, args GrepArgs) (GrepResult, error) {
 	re, err := regexp.Compile(args.Pattern)
 	if err != nil {
 		return GrepResult{}, fmt.Errorf("invalid regex pattern: %w", err)
@@ -162,7 +162,7 @@ type FindResult struct {
 	Total int      `json:"total" description:"Total matches found"`
 }
 
-func FindHandler(ctx tool.Context, args FindArgs) (FindResult, error) {
+func FindHandler(ctx agent.ToolContext, args FindArgs) (FindResult, error) {
 	searchDir := args.Path
 	if searchDir == "" {
 		searchDir = "."

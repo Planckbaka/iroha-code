@@ -7,6 +7,7 @@ import (
 
 	"github.com/Planckbaka/iroha-code/pkg/llm"
 
+	"google.golang.org/adk/agent"
 	"google.golang.org/adk/model"
 	"google.golang.org/adk/tool"
 	"google.golang.org/genai"
@@ -14,14 +15,14 @@ import (
 
 // requestProcessor matches the internal interface expected by ADK.
 type requestProcessor interface {
-	ProcessRequest(ctx tool.Context, req *model.LLMRequest) error
+	ProcessRequest(ctx agent.ToolContext, req *model.LLMRequest) error
 }
 
 // blockingConfirmationTool intercepts execution and blocks on the bridge for y/n response
 type adkRunnableTool interface {
 	tool.Tool
 	Declaration() *genai.FunctionDeclaration
-	Run(ctx tool.Context, args any) (map[string]any, error)
+	Run(ctx agent.ToolContext, args any) (map[string]any, error)
 }
 
 type blockingConfirmationTool struct {
@@ -29,7 +30,7 @@ type blockingConfirmationTool struct {
 }
 
 // ProcessRequest implements toolinternal.RequestProcessor to forward setup/registration.
-func (b *blockingConfirmationTool) ProcessRequest(ctx tool.Context, req *model.LLMRequest) error {
+func (b *blockingConfirmationTool) ProcessRequest(ctx agent.ToolContext, req *model.LLMRequest) error {
 	// Let the underlying tool register its function declaration in req.Config.Tools
 	if rp, ok := b.Tool.(requestProcessor); ok {
 		if err := rp.ProcessRequest(ctx, req); err != nil {
@@ -47,7 +48,7 @@ func (b *blockingConfirmationTool) ProcessRequest(ctx tool.Context, req *model.L
 	return nil
 }
 
-func (b *blockingConfirmationTool) Run(ctx tool.Context, args any) (map[string]any, error) {
+func (b *blockingConfirmationTool) Run(ctx agent.ToolContext, args any) (map[string]any, error) {
 	agentName := ""
 	if ctx != nil {
 		if val := ctx.Value(AgentNameKey); val != nil {

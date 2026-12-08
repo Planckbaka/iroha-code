@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"google.golang.org/adk/agent"
 	"google.golang.org/adk/model"
 	"google.golang.org/adk/tool"
 	"google.golang.org/genai"
@@ -244,7 +245,7 @@ func (t *DynamicMCPTool) IsLongRunning() bool {
 	return false
 }
 
-func (t *DynamicMCPTool) Run(ctx tool.Context, args any) (map[string]any, error) {
+func (t *DynamicMCPTool) Run(ctx agent.ToolContext, args any) (map[string]any, error) {
 	callParams := map[string]any{
 		"name":      t.originalName,
 		"arguments": args,
@@ -271,7 +272,7 @@ func (t *DynamicMCPTool) Declaration() *genai.FunctionDeclaration {
 	}
 }
 
-func (t *DynamicMCPTool) ProcessRequest(ctx tool.Context, req *model.LLMRequest) error {
+func (t *DynamicMCPTool) ProcessRequest(ctx agent.ToolContext, req *model.LLMRequest) error {
 	if req.Config == nil {
 		req.Config = &genai.GenerateContentConfig{}
 	}

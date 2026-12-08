@@ -1,8 +1,6 @@
 package agent
 
-import (
-	"google.golang.org/adk/tool"
-)
+import "google.golang.org/adk/agent"
 
 type ScheduleCreateArgs struct {
 	CronExpr  string `json:"cron_expr" description:"Standard 5-field cron expression, e.g. '*/5 * * * *'"`
@@ -15,7 +13,7 @@ type ScheduleCreateResult struct {
 	Message string `json:"message"`
 }
 
-func ScheduleCreateHandler(ctx tool.Context, args ScheduleCreateArgs) (ScheduleCreateResult, error) {
+func ScheduleCreateHandler(ctx agent.ToolContext, args ScheduleCreateArgs) (ScheduleCreateResult, error) {
 	msg, err := GlobalCronScheduler.Create(args.CronExpr, args.Prompt, args.Recurring, args.Durable)
 	if err != nil {
 		return ScheduleCreateResult{}, WrapToolError("schedule_create", args, err)
@@ -29,7 +27,7 @@ type ScheduleListResult struct {
 	ActiveTasks string `json:"active_tasks"`
 }
 
-func ScheduleListHandler(ctx tool.Context, args ScheduleListArgs) (ScheduleListResult, error) {
+func ScheduleListHandler(ctx agent.ToolContext, args ScheduleListArgs) (ScheduleListResult, error) {
 	out := GlobalCronScheduler.ListTasks()
 	return ScheduleListResult{ActiveTasks: out}, nil
 }
@@ -42,7 +40,7 @@ type ScheduleDeleteResult struct {
 	Message string `json:"message"`
 }
 
-func ScheduleDeleteHandler(ctx tool.Context, args ScheduleDeleteArgs) (ScheduleDeleteResult, error) {
+func ScheduleDeleteHandler(ctx agent.ToolContext, args ScheduleDeleteArgs) (ScheduleDeleteResult, error) {
 	msg, err := GlobalCronScheduler.Delete(args.TaskID)
 	if err != nil {
 		return ScheduleDeleteResult{}, WrapToolError("schedule_delete", args, err)

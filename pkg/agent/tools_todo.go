@@ -3,7 +3,7 @@ package agent
 import (
 	"fmt"
 
-	"google.golang.org/adk/tool"
+	"google.golang.org/adk/agent"
 )
 
 // 5. todo (session progress planning tool)
@@ -15,7 +15,7 @@ type TodoResult struct {
 	RenderedPlan string `json:"rendered_plan" description:"Formatted rendered current progress board"`
 }
 
-func TodoHandler(ctx tool.Context, args TodoArgs) (TodoResult, error) {
+func TodoHandler(ctx agent.ToolContext, args TodoArgs) (TodoResult, error) {
 	err := GlobalTodoManager.Update(args.Items)
 	if err != nil {
 		return TodoResult{}, WrapToolError("todo", args, fmt.Errorf("failed to update task list: %w", err))

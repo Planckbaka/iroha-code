@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"google.golang.org/adk/tool"
+	"google.golang.org/adk/agent"
 )
 
 // 1. file_read
@@ -22,7 +22,7 @@ type FileReadResult struct {
 
 const maxFileReadSize = 10 * 1024 * 1024 // 10MB
 
-func FileReadHandler(ctx tool.Context, args FileReadArgs) (FileReadResult, error) {
+func FileReadHandler(ctx agent.ToolContext, args FileReadArgs) (FileReadResult, error) {
 	resolved := resolvePath(ctx, args.Path)
 	if err := validateSandboxPath(ctx, resolved); err != nil {
 		return FileReadResult{}, err
@@ -85,7 +85,7 @@ type FileEditResult struct {
 	Diff    string `json:"diff,omitempty"`
 }
 
-func FileEditHandler(ctx tool.Context, args FileEditArgs) (FileEditResult, error) {
+func FileEditHandler(ctx agent.ToolContext, args FileEditArgs) (FileEditResult, error) {
 	resolved := resolvePath(ctx, args.Path)
 	if err := validateSandboxPath(ctx, resolved); err != nil {
 		return FileEditResult{}, err
@@ -388,7 +388,7 @@ type FileWriteResult struct {
 	Success bool `json:"success" description:"Whether the write succeeded"`
 }
 
-func FileWriteHandler(ctx tool.Context, args FileWriteArgs) (FileWriteResult, error) {
+func FileWriteHandler(ctx agent.ToolContext, args FileWriteArgs) (FileWriteResult, error) {
 	resolved := resolvePath(ctx, args.Path)
 	if err := validateSandboxPath(ctx, resolved); err != nil {
 		return FileWriteResult{Success: false}, err

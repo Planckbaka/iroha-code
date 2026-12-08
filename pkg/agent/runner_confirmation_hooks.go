@@ -11,10 +11,10 @@ import (
 	"sync"
 	"time"
 
-	"google.golang.org/adk/tool"
+	"google.golang.org/adk/agent"
 )
 
-func (b *blockingConfirmationTool) runWithHooks(ctx tool.Context, args any, runnable adkRunnableTool) (map[string]any, error) {
+func (b *blockingConfirmationTool) runWithHooks(ctx agent.ToolContext, args any, runnable adkRunnableTool) (map[string]any, error) {
 	startTime := time.Now()
 
 	// Send tool start event to the bridge
