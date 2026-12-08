@@ -128,14 +128,18 @@ Iroha Code  terminal coding agent
 | `--baseurl` | API 基址 |
 | `--api-format` | `openai`（默认）或 `anthropic` |
 | `--config` | 打开配置向导 |
-| `--resume` | 打开会话选择器 |
-| `--last` | 恢复最近一次保存的会话 |
-| `--session <id>` | 恢复指定会话 |
+| `--resume` | 打开 TUI 会话选择器。不能和 `--print` 一起用 |
+| `--last` | 恢复最近一次保存的会话。TUI 和 `--print` 都可以 |
+| `--session <id>` | 恢复指定会话。在 `--print` 下，找不到该 id 会退出 |
 | `--fork <id>` | 把已保存会话复制成新 id |
 | `--yes`、`-y` | 以 **auto** 模式启动 |
-| `--plan`、`-p` | 以 **plan** 模式启动 |
+| `--plan`、`-p` | 以 **plan** 模式启动。这不是打印模式 |
 | `--default`、`-d` | 以 **default** 模式启动，并跳过模式选择屏 |
-| 末尾的词 | 在 TUI 里作为启动提示。没有模式参数时，模式是 **default** |
+| `--print`、`-P` | 不进入 TUI，跑一条提示。结果是唯一的标准输出，状态走标准错误 |
+| `--output-format` | 配合 `--print`：`text`（默认）或 `json` |
+| 末尾的词 | 提示内容。没有 `--print` 时在 TUI 里发送。没有模式参数时，模式是 **default** |
+
+`--print` 不会打开配置向导。它需要通过参数、环境变量或 `~/.iroha.json` 提供提供商和 API Key。在 TUI 里会询问的工具调用会被拒绝。`--yes` 是 auto 模式，`-p` 是只读。`iroha -h` 会打印 JSON 字段。
 
 `--teammate` 和 `--socket` 启动内部子进程，不是面向用户的团队命令。
 
@@ -243,7 +247,6 @@ Runner 创建时触发 `SessionStart`。工具执行前触发 `PreToolUse`（阻
 
 下面这些名字尚未完成，或根本不存在。`/help` 和斜杠菜单仍会打印其中一部分。输入它们会得到 `Unknown command`。
 
-- Headless、仅打印、或不进入 TUI 的执行方式。末尾参数是 TUI 里的一条提示。
 - Web UI，以及追踪 UI。本仓库没有导出 OpenTelemetry，也不会打开 `localhost:4000`。
 - Homebrew。
 - 离线模型。
@@ -259,7 +262,7 @@ Runner 创建时触发 `SessionStart`。工具执行前触发 `PreToolUse`（阻
 ## 目录
 
 ```
-cmd/iroha          参数解析、配置、启动 TUI
+cmd/iroha          参数解析、配置、启动 TUI 或 headless
 pkg/agent          runner、权限、hooks、记忆、工具
 pkg/llm            提供商适配器（直接 HTTP；Claude 与 Gemini 走 Genkit）
 pkg/tui            终端 UI
