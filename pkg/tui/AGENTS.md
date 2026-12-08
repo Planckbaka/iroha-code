@@ -57,7 +57,7 @@ Implements the full terminal UI for the Iroha Code agent. Built on a custom reta
 
 ### Common Patterns
 
-- **Adding a new slash command**: Add entry to `AllSlashCommands` in `model.go`, add a `case` in `handleRawSlashCommand` in `app.go`.
+- **Adding a new slash command**: Add entry to `AllSlashCommands` in `model.go`, add a `case` in `handleRawSlashCommand` in `app.go`. `/marketplace` delegates to `pkg/marketplace`.
 - **Adding a new UI state**: Add constant to `TuiState` enum in `update_msgs.go`, update `String()`, add state checks in relevant component `Active()` methods.
 - **Adding a new dashboard**: Create a `RenderXxxDashboard()` function in `view.go`, call it from `App.Render()` in `app.go`.
 - **Adding a new component**: Implement the `Component` interface, embed `BaseComponent`, wire callbacks in `App` constructor, add to the render composition in `App.Render()`.

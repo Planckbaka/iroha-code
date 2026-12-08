@@ -126,9 +126,36 @@ func TestHelpDocumentsPrintNotOutOfScope(t *testing.T) {
 	if !strings.Contains(strings.ToLower(usage), "not print mode") {
 		t.Error("usage should state that -p is not print mode")
 	}
-	lower := strings.ToLower(usage)
-	if strings.Contains(lower, "marketplace") || strings.Contains(usage, "/model") {
-		t.Fatalf("usage claims out-of-scope features:\n%s", usage)
+	for _, want := range []string{"marketplace list", "marketplace install", "marketplace uninstall"} {
+		if !strings.Contains(usage, want) {
+			t.Errorf("usage missing %q", want)
+		}
+	}
+	if strings.Contains(usage, "/model") {
+		t.Fatalf("usage claims /model:\n%s", usage)
+	}
+}
+
+func TestMarketplaceSubcommandIsSeparateFromPrint(t *testing.T) {
+	if !isMarketplaceCommand([]string{"marketplace", "list"}) {
+		t.Fatal("expected marketplace subcommand")
+	}
+	if isMarketplaceCommand([]string{"-P", "marketplace"}) || isMarketplaceCommand([]string{"--print", "marketplace"}) {
+		t.Fatal("a print prompt must not be treated as the marketplace subcommand")
+	}
+	printCfg, err := parseCLI([]string{"-P", "hello"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !printCfg.Print || printCfg.Plan {
+		t.Fatalf("-P parsed as print=%v plan=%v", printCfg.Print, printCfg.Plan)
+	}
+	planCfg, err := parseCLI([]string{"-p", "hello"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if planCfg.Print || !planCfg.Plan {
+		t.Fatalf("-p parsed as print=%v plan=%v", planCfg.Print, planCfg.Plan)
 	}
 }
 

@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "name": "iroha",
+  "entries": [
+    {
+      "id": "example-skill",
+      "kind": "skill",
+      "name": "Example Skill",
+      "version": "0.1.0",
+      "description": "Sample skill shipped in this repository so the registry file is a real index.",
+      "files": [
+        {"path": "skill.json"},
+        {"path": "SKILL.md"}
+      ]
+    },
+    {
+      "id": "example-plugin",
+      "kind": "plugin",
+      "name": "Example Plugin",
+      "version": "0.1.0",
+      "description": "Sample plugin shipped in this repository. It declares no MCP servers and no hooks.",
+      "files": [
+        {"path": "plugin.json"}
+      ]
+    }
+  ]
+}

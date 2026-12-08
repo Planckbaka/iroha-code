@@ -190,8 +190,9 @@ Iroha Code  terminal coding agent
 | `/stats` | 会话 id、模型、模式、轮次、token 和费用估算 |
 | `/sessions` | 会话选择器。已保存会话是 `~/.iroha/sessions/` 里的 JSON 文件 |
 | `/mcp` | 列出已经启动的 MCP 服务器 |
-| `/mcp reload` | 从这些服务器重新发现工具。不会重新读取 `plugins.json` |
-| `/exit`、`/quit` | 退出 TUI |
+| `/mcp reload` | 从这些服务器重新发现工具。不会重新读取 `plugins.json`，也不会重新扫描新安装的插件清单 |
+| `/marketplace` | 不带参数时列出当前用户已安装的市场条目。`list`、`search`、`install`、`uninstall` 与 `iroha marketplace` 子命令相同 |
+| `/exit`、`/quit` | 离开 TUI |
 
 `/help` 提到 Ctrl+Y 和 Ctrl+D。按键处理实现了 Ctrl+C（中止当前轮，空闲时退出）以及 PgUp/PgDn。没有实现 Ctrl+Y 和 Ctrl+D。
 
@@ -241,6 +242,41 @@ Runner 创建时触发 `SessionStart`。工具执行前触发 `PreToolUse`（阻
 
 启动时读取 `<项目>/.iroha/plugins.json`。文件不存在时，会写入一份默认配置：一个 GitHub MCP 服务器（`npx -y @modelcontextprotocol/server-github`），`GITHUB_PERSONAL_ACCESS_TOKEN` 为空，然后尝试启动每个服务器。启动失败的服务器会被跳过。`/mcp` 打印已经连上的服务器。这些服务器发现的动态工具会加入工具列表。`plugins.json` 里的新条目要等下一次进程启动才会加载。
 
+同一启动过程还会读取 `~/.iroha/plugins/<id>/plugin.json` 和 `<项目>/.iroha/plugins/<id>/plugin.json`。`iroha marketplace install` 把插件写到这些目录。
+
+### 市场
+
+`iroha marketplace` 用来列出、搜索、安装和卸载技能与插件。它不打开 TUI，也不需要 API key。`iroha -h` 会打印这些子命令。
+
+```bash
+iroha marketplace list
+iroha marketplace search <query> [--kind skill|plugin]
+iroha marketplace install <id> [--scope user|project]
+iroha marketplace uninstall <id> [--scope user|project]
+iroha marketplace list --installed
+```
+
+TUI 里不带参数的 `/marketplace` 列出当前用户已安装的条目。`/marketplace install <id>` 安装到用户目录。
+
+注册表按这个顺序选择：`--registry`，然后 `IROHA_MARKETPLACE_REGISTRY`，然后 `~/.iroha/marketplace.json` 里的 `registry` 字段，最后是
+
+`https://raw.githubusercontent.com/Planckbaka/iroha-code/main/marketplace/registry.json`
+
+这个 URL 就是 `main` 分支上的 `marketplace/registry.json`。仓库里的索引包含 `marketplace/entries/` 下的 `example-skill` 和 `example-plugin`。它不统计下载量，也不给条目排名。
+
+安装位置：
+
+- 技能写到 `~/.iroha/skills/<id>/`（`user`）或 `<项目>/.iroha/skills/<id>/`（`project`）。每一轮系统提示会读这些目录里的 `SKILL.md`。安装时会检查 `skill.json`。`LoadSkills` 仍然不会被调用。
+- 插件写到 `~/.iroha/plugins/<id>/plugin.json` 或 `<项目>/.iroha/plugins/<id>/plugin.json`。进程启动时加载这些清单。`/mcp reload` 不会重新扫描它们。
+
+卸载只删除 `<根>/.iroha/marketplace/installed.json` 里记录的目录。手工放进去的目录会留下来。
+
+远程注册表里的文件 URL 必须和注册表文档同一个源。路径不能逃出条目目录。
+
+```json
+{"registry": "/path/to/registry.json"}
+```
+
 ---
 
 ## 当前二进制还没有的能力
@@ -262,11 +298,13 @@ Runner 创建时触发 `SessionStart`。工具执行前触发 `PreToolUse`（阻
 ## 目录
 
 ```
-cmd/iroha          参数解析、配置、启动 TUI 或 headless
+cmd/iroha          参数解析、配置、启动 TUI 或 headless、marketplace 子命令
 pkg/agent          runner、权限、hooks、记忆、工具
 pkg/llm            提供商适配器（直接 HTTP；Claude 与 Gemini 走 Genkit）
 pkg/tui            终端 UI
 pkg/config         ~/.iroha.json 与配置向导
+pkg/marketplace    注册表读取、安装、卸载
+marketplace/       registry.json 以及示例技能和插件
 ```
 
 ---

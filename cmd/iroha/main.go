@@ -12,13 +12,19 @@ import (
 	"github.com/Planckbaka/iroha-code/pkg/agent"
 	"github.com/Planckbaka/iroha-code/pkg/config"
 	"github.com/Planckbaka/iroha-code/pkg/llm"
+	"github.com/Planckbaka/iroha-code/pkg/marketplace"
 	"github.com/Planckbaka/iroha-code/pkg/tui"
 
 	"github.com/google/uuid"
 )
 
 func main() {
-	cfg, err := parseCLI(os.Args[1:], os.Stderr)
+	args := os.Args[1:]
+	if isMarketplaceCommand(args) {
+		os.Exit(marketplace.Run(args[1:], os.Stdout, os.Stderr))
+	}
+
+	cfg, err := parseCLI(args, os.Stderr)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			os.Exit(0)

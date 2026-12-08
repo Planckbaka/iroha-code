@@ -190,7 +190,8 @@ Severe shell patterns (`sudo`, `rm -rf`, and the other deny rules) are denied be
 | `/stats` | Session id, model, mode, rounds, tokens, and a cost estimate |
 | `/sessions` | Session picker. Saved sessions are JSON files in `~/.iroha/sessions/` |
 | `/mcp` | List MCP servers already started |
-| `/mcp reload` | Rediscover tools from those servers. It does not re-read `plugins.json` |
+| `/mcp reload` | Rediscover tools from those servers. It does not re-read `plugins.json` or newly installed plugin manifests |
+| `/marketplace` | With no arguments, list marketplace entries installed for this user. `list`, `search`, `install`, and `uninstall` match the `iroha marketplace` subcommand |
 | `/exit`, `/quit` | Leave the TUI |
 
 `/help` mentions Ctrl+Y and Ctrl+D. The key handler implements Ctrl+C (abort the turn, or quit when idle) and PgUp/PgDn. It does not implement Ctrl+Y or Ctrl+D.
@@ -241,6 +242,41 @@ Every tool goes through the permission check above. Registered names:
 
 On startup the agent reads `<project>/.iroha/plugins.json`. If the file is missing, it writes a default document that lists a GitHub MCP server (`npx -y @modelcontextprotocol/server-github`) with an empty `GITHUB_PERSONAL_ACCESS_TOKEN`, then tries to start each server. A server that fails to start is skipped. `/mcp` prints the ones that connected. Dynamic tools from those servers are added to the tool list. New entries in `plugins.json` are picked up on the next process start.
 
+The same startup also reads `~/.iroha/plugins/<id>/plugin.json` and `<project>/.iroha/plugins/<id>/plugin.json`. `iroha marketplace install` writes plugins into those directories.
+
+### Marketplace
+
+`iroha marketplace` lists, searches, installs, and uninstalls skills and plugins. It does not open the TUI and does not need an API key. `iroha -h` prints the subcommands.
+
+```bash
+iroha marketplace list
+iroha marketplace search <query> [--kind skill|plugin]
+iroha marketplace install <id> [--scope user|project]
+iroha marketplace uninstall <id> [--scope user|project]
+iroha marketplace list --installed
+```
+
+In the TUI, `/marketplace` with no arguments lists entries installed for the user. `/marketplace install <id>` installs into the user directory.
+
+The registry is chosen in this order: `--registry`, then `IROHA_MARKETPLACE_REGISTRY`, then the `registry` field in `~/.iroha/marketplace.json`, then
+
+`https://raw.githubusercontent.com/Planckbaka/iroha-code/main/marketplace/registry.json`
+
+That URL is `marketplace/registry.json` on `main`. The committed index lists `example-skill` and `example-plugin` from `marketplace/entries/`. It does not count downloads or rank entries.
+
+Install paths:
+
+- Skills go to `~/.iroha/skills/<id>/` (`user`) or `<project>/.iroha/skills/<id>/` (`project`). Each turn copies `SKILL.md` from those directories into the system prompt. Install checks `skill.json`. `LoadSkills` is still not called.
+- Plugins go to `~/.iroha/plugins/<id>/plugin.json` or `<project>/.iroha/plugins/<id>/plugin.json`. The process loads those manifests on startup. `/mcp reload` does not rescan them.
+
+Uninstall deletes a directory only when `<root>/.iroha/marketplace/installed.json` records it. A directory you created by hand is left in place.
+
+File URLs in a remote registry must stay on the same origin as the registry document. Paths may not escape the entry directory.
+
+```json
+{"registry": "/path/to/registry.json"}
+```
+
 ---
 
 ## Not in this binary yet
@@ -262,11 +298,13 @@ These names are unfinished or absent. `/help` and the slash menu still print som
 ## Layout
 
 ```
-cmd/iroha          flag parsing, config, TUI or headless launch
+cmd/iroha          flag parsing, config, TUI or headless launch, marketplace subcommand
 pkg/agent          runner, permissions, hooks, memory, tools
 pkg/llm            provider adapters (direct HTTP, Genkit for Claude and Gemini)
 pkg/tui            terminal UI
 pkg/config         ~/.iroha.json and the setup wizard
+pkg/marketplace    registry fetch, install, uninstall
+marketplace/       registry.json and the example skill and plugin
 ```
 
 ---

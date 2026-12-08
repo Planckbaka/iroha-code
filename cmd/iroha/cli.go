@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Planckbaka/iroha-code/pkg/agent"
+	"github.com/Planckbaka/iroha-code/pkg/marketplace"
 
 	"github.com/google/uuid"
 )
@@ -46,6 +47,13 @@ type sessionChoice struct {
 type sessionCatalog interface {
 	ListSavedSessions() ([]agent.SessionMetadata, error)
 	ForkSession(ctx context.Context, originalID, newID string) error
+}
+
+// isMarketplaceCommand reports the registry subcommand. It is handled before
+// flag parsing so `iroha marketplace ...` is not a prompt, and so -P/--print
+// and -p/--plan keep their own meanings.
+func isMarketplaceCommand(args []string) bool {
+	return len(args) > 0 && args[0] == "marketplace"
 }
 
 func parseCLI(args []string, usageOut io.Writer) (cliConfig, error) {
@@ -272,4 +280,6 @@ A prompt that starts with '-' must follow -- : iroha --print -- -weird
 Flags:
 `)
 	fs.PrintDefaults()
+	fmt.Fprintln(out)
+	fmt.Fprint(out, marketplace.UsageText())
 }
