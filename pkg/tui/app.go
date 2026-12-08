@@ -443,7 +443,7 @@ func (a *App) executePrompt(prompt string) {
 
 	a.notifyStateChange(statePrompt)
 
-	a.runner.Execute(a.ctx, "user-dev", a.sessionID, a.currentPrompt,
+	a.runner.Execute(a.ctx, agent.DefaultUserID, a.sessionID, a.currentPrompt,
 		a.OnEvent, a.OnError, a.OnDone,
 	)
 }

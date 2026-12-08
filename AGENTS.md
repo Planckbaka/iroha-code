@@ -38,6 +38,7 @@ An interactive, terminal-native AI coding agent CLI (binary: `iroha`). Bridges G
 - User config stored at `~/.iroha.json` (outside repo)
 - Marketplace config at `~/.iroha/marketplace.json` (`registry` URL or path). Default index: `https://raw.githubusercontent.com/Planckbaka/iroha-code/main/marketplace/registry.json`
 - `iroha marketplace list|search|install|uninstall` installs skills into `~/.iroha/skills/<id>/` and plugins into `~/.iroha/plugins/<id>/` (or the project `.iroha/` tree with `--scope project`). `/marketplace` runs the same commands in the TUI.
+- Headless: `iroha --print` / `-P` runs one prompt without the TUI. `--output-format text|json` shapes stdout. `-p` / `--plan` is plan mode, not print mode. `--last` and `--session` resume on that path.
 - Project-local state in `./.iroha/` (gitignored)
 
 ### Testing Requirements

@@ -128,14 +128,18 @@ No GIF is stored in the repo. See [docs/media/README.md](docs/media/README.md).
 | `--baseurl` | API base URL |
 | `--api-format` | `openai` (default) or `anthropic` |
 | `--config` | Run the setup wizard |
-| `--resume` | Open the session picker |
-| `--last` | Resume the newest saved session |
-| `--session <id>` | Resume that session id |
+| `--resume` | Open the TUI session picker. Not valid with `--print` |
+| `--last` | Resume the newest saved session. Works in the TUI and with `--print` |
+| `--session <id>` | Resume that session id. With `--print`, a missing id exits |
 | `--fork <id>` | Copy a saved session into a new id |
 | `--yes`, `-y` | Start in **auto** mode |
-| `--plan`, `-p` | Start in **plan** mode |
+| `--plan`, `-p` | Start in **plan** mode. This is not print mode |
 | `--default`, `-d` | Start in **default** mode and skip the mode screen |
-| trailing words | Startup prompt inside the TUI. With no mode flag, the mode is **default** |
+| `--print`, `-P` | Run one prompt with no TUI. The result is the only stdout. Status goes to stderr |
+| `--output-format` | With `--print`: `text` (default) or `json` |
+| trailing words | The prompt. Without `--print` it is sent inside the TUI. With no mode flag, the mode is **default** |
+
+`--print` does not open the setup wizard. It needs a provider and API key from a flag, the environment, or `~/.iroha.json`. Tool calls that would ask in the TUI are denied. `--yes` is auto mode, and `-p` is read-only. `iroha -h` prints the JSON fields.
 
 `--teammate` and `--socket` start an internal child process. They are not a user-facing team command.
 
@@ -279,7 +283,6 @@ File URLs in a remote registry must stay on the same origin as the registry docu
 
 These names are unfinished or absent. `/help` and the slash menu still print some of them. Typing one replies `Unknown command`.
 
-- Headless or print-only chat. Trailing arguments are a prompt inside the TUI. `iroha marketplace` does not run the model.
 - A web UI, and a trace UI. Nothing in this repo exports OpenTelemetry or opens `localhost:4000`.
 - Homebrew.
 - An offline model.
@@ -295,7 +298,7 @@ These names are unfinished or absent. `/help` and the slash menu still print som
 ## Layout
 
 ```
-cmd/iroha          flag parsing, config, TUI launch, marketplace subcommand
+cmd/iroha          flag parsing, config, TUI or headless launch, marketplace subcommand
 pkg/agent          runner, permissions, hooks, memory, tools
 pkg/llm            provider adapters (direct HTTP, Genkit for Claude and Gemini)
 pkg/tui            terminal UI

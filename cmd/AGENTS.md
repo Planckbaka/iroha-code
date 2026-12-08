@@ -16,10 +16,10 @@ Application entry points. Each subdirectory is a standalone binary with its own 
 ### Working In This Directory
 - Each subdirectory produces one binary via `go build -o iroha ./cmd/iroha`
 - Keep `main.go` files thin — delegate to `pkg/` packages
-- The main.go in iroha is ~214 lines, all orchestration logic is in `pkg/`
+- `cmd/iroha` parses flags in `cli.go` and keeps `main.go` as orchestration. Headless execution lives in `pkg/agent`. `iroha marketplace` is dispatched before flag parsing.
 
 ### Testing Requirements
-- No unit tests for entry points; tested via integration/manual testing
+- `cmd/iroha` has flag and headless-output tests (`go test ./cmd/iroha/`)
 - Build verification: `go build -o /dev/null ./cmd/iroha`
 
 ### Common Patterns
