@@ -1,0 +1,453 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/Planckbaka/iroha-code/pkg/agent"
+)
+
+func TestParsePlanFlagIsNotPrint(t *testing.T) {
+	cfg, err := parseCLI([]string{"-p", "plan this work"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Plan || cfg.Print {
+		t.Fatalf("plan=%v print=%v; -p must be plan mode only", cfg.Plan, cfg.Print)
+	}
+	if cfg.Prompt != "plan this work" {
+		t.Fatalf("prompt = %q", cfg.Prompt)
+	}
+	if permissionMode(cfg) != agent.ModePlan {
+		t.Fatalf("mode = %q", permissionMode(cfg))
+	}
+
+	long, err := parseCLI([]string{"--plan", "only plan"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !long.Plan || long.Print {
+		t.Fatalf("--plan parsed as plan=%v print=%v", long.Plan, long.Print)
+	}
+}
+
+func TestParsePrintFlags(t *testing.T) {
+	cfg, err := parseCLI([]string{"-P", "--output-format", "JSON", "--session", "abc", "say hi"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Print || cfg.Plan {
+		t.Fatalf("print=%v plan=%v", cfg.Print, cfg.Plan)
+	}
+	if cfg.OutputFormat != "json" {
+		t.Fatalf("format = %q", cfg.OutputFormat)
+	}
+	if cfg.Session != "abc" || cfg.Prompt != "say hi" {
+		t.Fatalf("session=%q prompt=%q", cfg.Session, cfg.Prompt)
+	}
+
+	last, err := parseCLI([]string{"--print", "--last", "continue", "please"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !last.Print || !last.Last || last.Prompt != "continue please" {
+		t.Fatalf("parsed %+v", last)
+	}
+	if last.OutputFormat != "text" {
+		t.Fatalf("default format = %q", last.OutputFormat)
+	}
+
+	dashed, err := parseCLI([]string{"--print", "--", "-weird prompt"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dashed.Prompt != "-weird prompt" {
+		t.Fatalf("prompt = %q", dashed.Prompt)
+	}
+
+	both, err := parseCLI([]string{"--print", "-p", "-y", "go"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !both.Print || !both.Plan || !both.Yes {
+		t.Fatalf("parsed %+v", both)
+	}
+	if permissionMode(both) != agent.ModeAuto {
+		t.Fatalf("yes must win over plan, got %q", permissionMode(both))
+	}
+}
+
+func TestParsePrintRejectsInteractiveAndBadFormat(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"no prompt", []string{"--print"}, "requires a prompt"},
+		{"resume picker", []string{"--print", "--resume", "hi"}, "--resume"},
+		{"format without print", []string{"--output-format", "json", "hi"}, "requires --print"},
+		{"bad format", []string{"--print", "--output-format", "yaml", "hi"}, "invalid --output-format"},
+		{"wizard", []string{"--print", "--config", "hi"}, "setup wizard"},
+		{"teammate", []string{"--print", "--teammate", "worker", "hi"}, "--teammate"},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := parseCLI(tt.args, io.Discard)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("error = %v, want substring %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestHelpDocumentsPrintNotOutOfScope(t *testing.T) {
+	var buf bytes.Buffer
+	_, err := parseCLI([]string{"-h"}, &buf)
+	if !errors.Is(err, flag.ErrHelp) {
+		t.Fatalf("err = %v", err)
+	}
+	usage := buf.String()
+	for _, want := range []string{"--print", "-P", "--output-format", "--last", "--session", "-p", "text", "json", "session_id", "is_error"} {
+		if !strings.Contains(usage, want) {
+			t.Errorf("usage missing %q", want)
+		}
+	}
+	if !strings.Contains(strings.ToLower(usage), "not print mode") {
+		t.Error("usage should state that -p is not print mode")
+	}
+	lower := strings.ToLower(usage)
+	if strings.Contains(lower, "marketplace") || strings.Contains(usage, "/model") {
+		t.Fatalf("usage claims out-of-scope features:\n%s", usage)
+	}
+}
+
+func TestPermissionModePromptDefaultsToAsk(t *testing.T) {
+	cfg := cliConfig{Print: true, Prompt: "hello"}
+	if permissionMode(cfg) != agent.ModeDefault {
+		t.Fatalf("mode = %q", permissionMode(cfg))
+	}
+	if permissionMode(cliConfig{}) != "" {
+		t.Fatal("interactive launch without a prompt should leave mode unset")
+	}
+	if permissionMode(cliConfig{DefaultMode: true}) != agent.ModeDefault {
+		t.Fatal("expected default mode")
+	}
+}
+
+type stubSessions struct {
+	list       []agent.SessionMetadata
+	err        error
+	forkErr    error
+	forkedFrom string
+	forkedTo   string
+}
+
+func (s *stubSessions) ListSavedSessions() ([]agent.SessionMetadata, error) {
+	return s.list, s.err
+}
+
+func (s *stubSessions) ForkSession(_ context.Context, originalID, newID string) error {
+	s.forkedFrom = originalID
+	s.forkedTo = newID
+	return s.forkErr
+}
+
+func TestResolveSessionHeadlessAndInteractive(t *testing.T) {
+	cat := &stubSessions{list: []agent.SessionMetadata{
+		{ID: "new", FirstPrompt: "latest"},
+		{ID: "old", FirstPrompt: "older"},
+	}}
+	var status bytes.Buffer
+
+	got, err := resolveSession(context.Background(), cat, cliConfig{Print: true, Last: true}, &status, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != "new" || got.Picker {
+		t.Fatalf("last choice = %+v", got)
+	}
+	if !strings.Contains(status.String(), "new") {
+		t.Fatalf("status = %q", status.String())
+	}
+
+	_, err = resolveSession(context.Background(), &stubSessions{}, cliConfig{Print: true, Last: true}, io.Discard, nil)
+	if err == nil || !strings.Contains(err.Error(), "no saved sessions") {
+		t.Fatalf("empty --last error = %v", err)
+	}
+
+	status.Reset()
+	got, err = resolveSession(context.Background(), &stubSessions{}, cliConfig{Last: true}, &status, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != "" || got.Picker {
+		t.Fatalf("interactive empty last = %+v", got)
+	}
+	if !strings.Contains(status.String(), "No active sessions") {
+		t.Fatalf("status = %q", status.String())
+	}
+
+	got, err = resolveSession(context.Background(), cat, cliConfig{Print: true, Session: "old"}, io.Discard, nil)
+	if err != nil || got.ID != "old" {
+		t.Fatalf("session resume = %+v err=%v", got, err)
+	}
+	_, err = resolveSession(context.Background(), cat, cliConfig{Print: true, Session: "missing"}, io.Discard, nil)
+	if err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("missing session error = %v", err)
+	}
+
+	got, err = resolveSession(context.Background(), cat, cliConfig{Session: "missing"}, io.Discard, nil)
+	if err != nil || got.ID != "missing" {
+		t.Fatalf("interactive missing session = %+v err=%v", got, err)
+	}
+
+	got, err = resolveSession(context.Background(), cat, cliConfig{Resume: true}, io.Discard, nil)
+	if err != nil || !got.Picker || got.ID != "" {
+		t.Fatalf("picker = %+v err=%v", got, err)
+	}
+
+	got, err = resolveSession(context.Background(), cat, cliConfig{Fork: "old"}, io.Discard, func() string { return "forked-id" })
+	if err != nil || got.ID != "forked-id" {
+		t.Fatalf("fork = %+v err=%v", got, err)
+	}
+	if cat.forkedFrom != "old" || cat.forkedTo != "forked-id" {
+		t.Fatalf("fork call = %s -> %s", cat.forkedFrom, cat.forkedTo)
+	}
+}
+
+func TestWriteHeadlessResultTextAndJSON(t *testing.T) {
+	res := agent.HeadlessResult{
+		Type:           "result",
+		SessionID:      "sess-1",
+		Model:          "gpt-4o",
+		PermissionMode: "plan",
+		Result:         "hello",
+		Tokens:         10,
+		CostUSD:        0.01,
+	}
+	var text bytes.Buffer
+	if err := writeHeadlessResult(&text, "text", res); err != nil {
+		t.Fatal(err)
+	}
+	if text.String() != "hello\n" {
+		t.Fatalf("text = %q", text.String())
+	}
+
+	res.Result = "hello\n"
+	text.Reset()
+	if err := writeHeadlessResult(&text, "text", res); err != nil {
+		t.Fatal(err)
+	}
+	if text.String() != "hello\n" {
+		t.Fatalf("text with newline = %q", text.String())
+	}
+
+	res.Result = "   "
+	text.Reset()
+	if err := writeHeadlessResult(&text, "text", res); err != nil {
+		t.Fatal(err)
+	}
+	if text.Len() != 0 {
+		t.Fatalf("blank text = %q", text.String())
+	}
+
+	res.Result = "hello"
+	var js bytes.Buffer
+	if err := writeHeadlessResult(&js, "json", res); err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(js.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["type"] != "result" || got["session_id"] != "sess-1" || got["result"] != "hello" {
+		t.Fatalf("json = %s", js.String())
+	}
+	if got["permission_mode"] != "plan" || got["is_error"] != false {
+		t.Fatalf("json flags = %s", js.String())
+	}
+	if _, ok := got["error"]; ok {
+		t.Fatalf("success json should omit error: %s", js.String())
+	}
+	if !strings.Contains(js.String(), "\n  ") {
+		t.Fatalf("expected indented json: %s", js.String())
+	}
+
+	res.IsError = true
+	res.Error = "boom"
+	js.Reset()
+	if err := writeHeadlessResult(&js, "json", res); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(js.String(), `"error": "boom"`) {
+		t.Fatalf("error json = %s", js.String())
+	}
+}
+
+func TestRunPrintEndToEndTextJSONAndLast(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for _, key := range []string{
+		"ZHIPU_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY",
+		"DEEPSEEK_API_KEY", "MOONSHOT_API_KEY", "SILICONFLOW_API_KEY",
+	} {
+		t.Setenv(key, "")
+	}
+	stopCron := func() {
+		defer func() { _ = recover() }()
+		agent.GlobalCronScheduler.Stop()
+	}
+	t.Cleanup(func() {
+		stopCron()
+		_ = agent.GlobalPermissionManager.SetMode(agent.ModeDefault)
+	})
+
+	sse := []string{
+		`data: {"choices":[{"delta":{"content":"Mocked execution response"}}]}`,
+		`data: [DONE]`,
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, event := range sse {
+			fmt.Fprintln(w, event)
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+		}
+	}))
+	defer server.Close()
+
+	base := cliConfig{
+		Print:        true,
+		Plan:         true,
+		Prompt:       "hello from print",
+		OutputFormat: "json",
+		Provider:     "openai",
+		Model:        "gpt-4o",
+		APIKey:       "sk-test",
+		BaseURL:      server.URL,
+		Set: map[string]bool{
+			"provider": true,
+			"model":    true,
+			"apikey":   true,
+			"baseurl":  true,
+		},
+	}
+
+	code, stdout, stderr := captureStd(t, func() int { return run(base) })
+	if code != 0 {
+		t.Fatalf("json run exit %d\nstderr:\n%s", code, stderr)
+	}
+	if strings.Contains(stdout, "Initializing") || strings.Contains(stdout, "session:") {
+		t.Fatalf("stdout mixed with status: %q", stdout)
+	}
+	var first map[string]any
+	if err := json.Unmarshal([]byte(stdout), &first); err != nil {
+		t.Fatalf("json stdout %q: %v", stdout, err)
+	}
+	if first["type"] != "result" || first["result"] != "Mocked execution response" {
+		t.Fatalf("json = %s", stdout)
+	}
+	if first["permission_mode"] != "plan" {
+		t.Fatalf("plan flag should set permission_mode plan, got %#v", first["permission_mode"])
+	}
+	if !strings.Contains(stderr, "Initializing") {
+		t.Fatalf("stderr missing status: %q", stderr)
+	}
+	match := regexp.MustCompile(`session: ([0-9a-fA-F-]+)`).FindStringSubmatch(stderr)
+	if match == nil {
+		t.Fatalf("stderr missing session id: %q", stderr)
+	}
+	sessionID := match[1]
+	if first["session_id"] != sessionID {
+		t.Fatalf("session_id = %#v, stderr %s", first["session_id"], sessionID)
+	}
+	stopCron()
+
+	resumed := base
+	resumed.Plan = false
+	resumed.Last = true
+	resumed.OutputFormat = "text"
+	resumed.Prompt = "continue"
+	code, stdout, stderr = captureStd(t, func() int { return run(resumed) })
+	if code != 0 {
+		t.Fatalf("text --last exit %d\nstderr:\n%s", code, stderr)
+	}
+	if stdout != "Mocked execution response\n" {
+		t.Fatalf("stdout = %q", stdout)
+	}
+	if strings.Contains(stdout, "Initializing") {
+		t.Fatalf("text stdout not clean: %q", stdout)
+	}
+	if !strings.Contains(stderr, "Auto-resuming most recent session: "+sessionID) {
+		t.Fatalf("stderr = %q", stderr)
+	}
+}
+
+func captureStd(t *testing.T, fn func() int) (int, string, string) {
+	t.Helper()
+	outR, outW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	errR, errW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldOut, oldErr := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = outW, errW
+	defer func() {
+		os.Stdout, os.Stderr = oldOut, oldErr
+	}()
+
+	code := fn()
+	_ = outW.Close()
+	_ = errW.Close()
+	os.Stdout, os.Stderr = oldOut, oldErr
+
+	outBytes, err := io.ReadAll(outR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	errBytes, err := io.ReadAll(errR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return code, string(outBytes), string(errBytes)
+}
+
+func TestRunPrintRefusesWizard(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for _, key := range []string{
+		"ZHIPU_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY",
+		"DEEPSEEK_API_KEY", "MOONSHOT_API_KEY", "SILICONFLOW_API_KEY",
+	} {
+		t.Setenv(key, "")
+	}
+
+	code := run(cliConfig{Print: true, Prompt: "hello", OutputFormat: "text", Set: map[string]bool{}})
+	if code == 0 {
+		t.Fatal("print mode without config should fail instead of opening the wizard")
+	}
+
+	code = run(cliConfig{
+		Print:        true,
+		Prompt:       "hello",
+		OutputFormat: "text",
+		Provider:     "openai",
+		Set:          map[string]bool{"provider": true},
+	})
+	if code == 0 {
+		t.Fatal("print mode with a provider but no API key should fail")
+	}
+}
