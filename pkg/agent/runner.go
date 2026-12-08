@@ -496,6 +496,33 @@ func NewCustomRunner(provider llm.ProviderType, modelName string, apiKey string,
 	}, nil
 }
 
+// SessionModel is the provider and model the runner is using right now.
+type SessionModel struct {
+	Provider  llm.ProviderType
+	Name      string
+	APIKey    string
+	BaseURL   string
+	APIFormat llm.APIFormat
+}
+
+// SessionModel returns the active session model. The API key is included so a
+// same-provider switch can keep the credentials already loaded for this process.
+func (cr *CustomRunner) SessionModel() SessionModel {
+	cr.mu.RLock()
+	defer cr.mu.RUnlock()
+	name := cr.ActiveModelName
+	if name == "" && cr.llmModel != nil {
+		name = cr.llmModel.Name()
+	}
+	return SessionModel{
+		Provider:  cr.Provider,
+		Name:      name,
+		APIKey:    cr.APIKey,
+		BaseURL:   cr.BaseURL,
+		APIFormat: cr.APIFormat,
+	}
+}
+
 func (cr *CustomRunner) SwitchModel(provider llm.ProviderType, modelName string, apiKey string, baseURL string, apiFormat llm.APIFormat) error {
 	cr.mu.Lock()
 	defer cr.mu.Unlock()

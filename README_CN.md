@@ -137,11 +137,26 @@ Iroha Code  terminal coding agent
 | `--default`、`-d` | 以 **default** 模式启动，并跳过模式选择屏 |
 | `--print`、`-P` | 不进入 TUI，跑一条提示。结果是唯一的标准输出，状态走标准错误 |
 | `--output-format` | 配合 `--print`：`text`（默认）或 `json` |
+| `--version` | 打印构建版本后退出。`iroha version` 相同 |
 | 末尾的词 | 提示内容。没有 `--print` 时在 TUI 里发送。没有模式参数时，模式是 **default** |
 
 `--print` 不会打开配置向导。它需要通过参数、环境变量或 `~/.iroha.json` 提供提供商和 API Key。在 TUI 里会询问的工具调用会被拒绝。`--yes` 是 auto 模式，`-p` 是只读。`iroha -h` 会打印 JSON 字段。
 
 `--teammate` 和 `--socket` 启动内部子进程，不是面向用户的团队命令。
+
+### 版本与更新
+
+`iroha version` 和 `iroha --version` 打印构建版本。GoReleaser 打的发布包通过 `-X` 把 git tag、提交和日期写进 `pkg/version`。`go build` 或 `go install` 得到的二进制打印 `dev`。
+
+`iroha update` 下载 `Planckbaka/iroha-code` 最新 GitHub Release 里当前系统和 CPU 的包。包名是 `iroha_<version>_<os>_<arch>.tar.gz`（darwin/linux，amd64/arm64），和 [install.sh](install.sh) 相同。命令核对这次发布里的 `checksums.txt`，然后替换当前可执行文件。`iroha update --check` 只打印当前版本和最新 tag，不下载。
+
+```bash
+iroha version
+iroha update --check
+iroha update
+```
+
+`go install github.com/Planckbaka/iroha-code/cmd/iroha@latest` 安装的是模块最新提交，不是最新 Release 包。那个二进制显示 `dev`。`iroha update` 会把它换成 Release 二进制。`.goreleaser.yml` 没有 Windows 包。
 
 ### 提供商
 
@@ -186,6 +201,8 @@ Iroha Code  terminal coding agent
 | `/help`、`/commands` | 打印帮助卡。帮助卡列出自动补全菜单里的全部名字，包括处理器并不执行的名字。 |
 | `/permission` | 打开模式选择屏 |
 | `/permission default\|plan\|auto` | 设置对应模式 |
+| `/model` | 显示提供商、当前会话模型和该提供商的示例模型名 |
+| `/model <name>` | 只切换当前会话的模型。提供商、API Key、基址和 API 格式保持不变。不改写 `~/.iroha.json` |
 | `/rules` | 打印内存中的 allow/deny 规则 |
 | `/stats` | 会话 id、模型、模式、轮次、token 和费用估算 |
 | `/sessions` | 会话选择器。已保存会话是 `~/.iroha/sessions/` 里的 JSON 文件 |
@@ -298,11 +315,13 @@ TUI 里不带参数的 `/marketplace` 列出当前用户已安装的条目。`/m
 ## 目录
 
 ```
-cmd/iroha          参数解析、配置、启动 TUI 或 headless、marketplace 子命令
+cmd/iroha          参数解析、配置、启动 TUI 或 headless、marketplace、version、update
 pkg/agent          runner、权限、hooks、记忆、工具
 pkg/llm            提供商适配器（直接 HTTP；Claude 与 Gemini 走 Genkit）
 pkg/tui            终端 UI
-pkg/config         ~/.iroha.json 与配置向导
+pkg/config         ~/.iroha.json、配置向导，以及示例模型名
+pkg/version        构建版本字符串（ldflags）
+pkg/update         从 GitHub Release 自更新
 pkg/marketplace    注册表读取、安装、卸载
 marketplace/       registry.json 以及示例技能和插件
 ```

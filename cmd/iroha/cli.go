@@ -34,6 +34,7 @@ type cliConfig struct {
 	DefaultMode  bool
 	Print        bool
 	OutputFormat string
+	ShowVersion  bool
 	Prompt       string
 	Set          map[string]bool
 }
@@ -54,6 +55,18 @@ type sessionCatalog interface {
 // and -p/--plan keep their own meanings.
 func isMarketplaceCommand(args []string) bool {
 	return len(args) > 0 && args[0] == "marketplace"
+}
+
+// isVersionCommand reports `iroha version`. A prompt that happens to be the
+// word version, including `iroha --print version`, is not this command.
+func isVersionCommand(args []string) bool {
+	return len(args) > 0 && args[0] == "version"
+}
+
+// isUpdateCommand reports `iroha update`. A prompt that happens to be the
+// word update, including `iroha --print update`, is not this command.
+func isUpdateCommand(args []string) bool {
+	return len(args) > 0 && args[0] == "update"
 }
 
 func parseCLI(args []string, usageOut io.Writer) (cliConfig, error) {
@@ -85,6 +98,7 @@ func parseCLI(args []string, usageOut io.Writer) (cliConfig, error) {
 	printMode := fs.Bool("print", false, "Run one prompt without the TUI and write the result to stdout")
 	printShort := fs.Bool("P", false, "Same as --print (headless). Not -p plan mode")
 	outputFormat := fs.String("output-format", "text", "Headless stdout format with --print: text or json")
+	showVersion := fs.Bool("version", false, "Print the build version and exit")
 
 	if err := fs.Parse(args); err != nil {
 		return cliConfig{}, err
@@ -118,8 +132,12 @@ func parseCLI(args []string, usageOut io.Writer) (cliConfig, error) {
 		DefaultMode:  *defaultMode || *dShort,
 		Print:        *printMode || *printShort,
 		OutputFormat: format,
+		ShowVersion:  *showVersion,
 		Prompt:       strings.Join(fs.Args(), " "),
 		Set:          set,
+	}
+	if cfg.ShowVersion {
+		return cfg, nil
 	}
 	if err := validateCLI(cfg); err != nil {
 		return cliConfig{}, err
@@ -254,10 +272,25 @@ Usage:
   iroha [flags] [prompt]
   iroha --print [flags] <prompt>
   iroha -P --output-format json (--last | --session <id>) <prompt>
+  iroha version
+  iroha --version
+  iroha update [--check]
 
 --print / -P runs one prompt without the TUI and writes the agent result to stdout.
 Status and errors go to stderr. -p / --plan is plan (read-only) permission mode;
 it is not print mode.
+
+iroha version and --version print the build version. Release builds embed the
+git tag. A local go build or go install prints dev.
+
+iroha update downloads the latest GitHub Release archive for this OS and CPU
+(iroha_<version>_<os>_<arch>.tar.gz), checks checksums.txt, and replaces this
+binary. iroha update --check prints the latest tag and does not download.
+A source install can instead use:
+  go install github.com/Planckbaka/iroha-code/cmd/iroha@latest
+
+In the TUI, /model lists the session model and /model <name> switches it for
+this session only. That does not rewrite ~/.iroha.json.
 
 Headless resume (saved sessions, no picker):
   --last           most recent saved session

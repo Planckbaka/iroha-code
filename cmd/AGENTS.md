@@ -16,7 +16,7 @@ Application entry points. Each subdirectory is a standalone binary with its own 
 ### Working In This Directory
 - Each subdirectory produces one binary via `go build -o iroha ./cmd/iroha`
 - Keep `main.go` files thin — delegate to `pkg/` packages
-- `cmd/iroha` parses flags in `cli.go` and keeps `main.go` as orchestration. Headless execution lives in `pkg/agent`. `iroha marketplace` is dispatched before flag parsing.
+- `cmd/iroha` parses flags in `cli.go` and keeps `main.go` as orchestration. Headless execution lives in `pkg/agent`. `iroha marketplace`, `iroha version`, and `iroha update` are dispatched before flag parsing. `--version` is a flag. `-p` stays plan mode and `-P` stays print mode.
 
 ### Testing Requirements
 - `cmd/iroha` has flag and headless-output tests (`go test ./cmd/iroha/`)

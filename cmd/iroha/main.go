@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"runtime"
 	"syscall"
 
 	"github.com/Planckbaka/iroha-code/pkg/agent"
@@ -14,6 +16,8 @@ import (
 	"github.com/Planckbaka/iroha-code/pkg/llm"
 	"github.com/Planckbaka/iroha-code/pkg/marketplace"
 	"github.com/Planckbaka/iroha-code/pkg/tui"
+	"github.com/Planckbaka/iroha-code/pkg/update"
+	"github.com/Planckbaka/iroha-code/pkg/version"
 
 	"github.com/google/uuid"
 )
@@ -22,6 +26,17 @@ func main() {
 	args := os.Args[1:]
 	if isMarketplaceCommand(args) {
 		os.Exit(marketplace.Run(args[1:], os.Stdout, os.Stderr))
+	}
+	if isVersionCommand(args) {
+		if len(args) != 1 {
+			fmt.Fprintf(os.Stderr, "usage: iroha version\n")
+			os.Exit(2)
+		}
+		fmt.Println(version.String())
+		os.Exit(0)
+	}
+	if isUpdateCommand(args) {
+		os.Exit(runUpdate(args[1:]))
 	}
 
 	cfg, err := parseCLI(args, os.Stderr)
@@ -32,7 +47,41 @@ func main() {
 		fmt.Fprintf(os.Stderr, "\x1b[31m[Error] %v\x1b[0m\n", err)
 		os.Exit(1)
 	}
+	if cfg.ShowVersion {
+		fmt.Println(version.String())
+		os.Exit(0)
+	}
 	os.Exit(run(cfg))
+}
+
+func runUpdate(args []string) int {
+	checkOnly, err := update.ParseArgs(args)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "\x1b[31m[Error] %v\x1b[0m\n", err)
+		return 2
+	}
+	target, err := os.Executable()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "\x1b[31m[Error] %v\x1b[0m\n", err)
+		return 1
+	}
+	if resolved, err := filepath.EvalSymlinks(target); err == nil {
+		target = resolved
+	}
+	err = update.Run(context.Background(), update.Options{
+		CurrentVersion: version.Version,
+		GOOS:           runtime.GOOS,
+		GOARCH:         runtime.GOARCH,
+		TargetPath:     target,
+		CheckOnly:      checkOnly,
+		Stdout:         os.Stdout,
+		Stderr:         os.Stderr,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "\x1b[31m[Error] %v\x1b[0m\n", err)
+		return 1
+	}
+	return 0
 }
 
 func run(cfg cliConfig) int {

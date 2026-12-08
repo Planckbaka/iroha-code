@@ -810,6 +810,9 @@ func (a *App) handleRawSlashCommand(inputVal string) bool {
 
 	var replyLog string
 	switch cmdName {
+	case "/model":
+		replyLog = a.handleModelCommand(parts[1:])
+
 	case "/permission":
 		if len(parts) < 2 {
 			old := a.state
