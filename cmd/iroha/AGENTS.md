@@ -9,7 +9,7 @@ Primary CLI entry point. Resolves configuration (flags > env vars > config file 
 ## Key Files
 | File | Description |
 |------|-------------|
-| `main.go` | Binary entry point — flag parsing, config resolution, session management, runner init, TUI launch (~214 lines) |
+| `main.go` | Binary entry point — flag parsing, marketplace subcommand, config resolution, session management, runner init, TUI launch |
 
 ## For AI Agents
 
@@ -17,6 +17,7 @@ Primary CLI entry point. Resolves configuration (flags > env vars > config file 
 - This is the only file that ties all `pkg/` packages together
 - Config priority: CLI flags > environment variables > `~/.iroha.json` > interactive wizard > provider defaults
 - Two runtime modes: (1) normal TUI mode, (2) teammate mode via `--teammate <name> --socket <path>` for child agent IPC
+- `marketplace` subcommand runs before config loading. It does not start the TUI and does not need an API key. See `pkg/marketplace`.
 - Session management flags: `--resume` (picker), `--last` (auto-resume recent), `--session <id>`, `--fork <id>`
 - Permission mode flags: `--yes`/`-y` (auto), `--plan`/`-p` (read-only), `--default`/`-d` (ask)
 - Trailing CLI args are joined as a startup prompt sent to the agent immediately
@@ -31,6 +32,7 @@ Primary CLI entry point. Resolves configuration (flags > env vars > config file 
 - `github.com/Planckbaka/iroha-code/pkg/agent` — Runner creation, session service, teammate mode, permission modes
 - `github.com/Planckbaka/iroha-code/pkg/config` — Config loading and interactive wizard
 - `github.com/Planckbaka/iroha-code/pkg/llm` — Provider type constants, API format enum
+- `github.com/Planckbaka/iroha-code/pkg/marketplace` — registry list, search, install, and uninstall
 - `github.com/Planckbaka/iroha-code/pkg/tui` — TUI model and program (Bubble Tea)
 
 ### External

@@ -13,6 +13,7 @@ Core packages for the go-claude application, providing the agent runtime, LLM ad
 | `config/` | Application configuration loading, provider defaults, cost estimation, and interactive setup wizard (see `config/AGENTS.md`) |
 | `llm/` | LLM provider adapters (OpenAI-compatible, Anthropic, Genkit/GLM) with retry logic and debug logging (see `llm/AGENTS.md`) |
 | `tui/` | Bubble Tea terminal UI: chat view, input handling, status display, slash commands, theming, rendering, and doctor diagnostics (see `tui/AGENTS.md`) |
+| `marketplace/` | Plugin and skill registry client: list, search, install, and uninstall into the directories the agent already scans (see `marketplace/AGENTS.md`) |
 
 ## For AI Agents
 

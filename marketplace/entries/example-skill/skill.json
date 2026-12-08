@@ -1,0 +1,8 @@
+{
+  "id": "example-skill",
+  "name": "Example Skill",
+  "description": "Sample skill shipped in this repository so the registry file is a real index.",
+  "triggers": ["example skill"],
+  "instructions_file": "SKILL.md",
+  "type": "user_invoked"
+}

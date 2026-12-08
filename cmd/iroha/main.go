@@ -11,13 +11,24 @@ import (
 	"github.com/Planckbaka/iroha-code/pkg/agent"
 	"github.com/Planckbaka/iroha-code/pkg/config"
 	"github.com/Planckbaka/iroha-code/pkg/llm"
+	"github.com/Planckbaka/iroha-code/pkg/marketplace"
 	"github.com/Planckbaka/iroha-code/pkg/tui"
 
 	"github.com/google/uuid"
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "marketplace" {
+		os.Exit(marketplace.Run(os.Args[2:], os.Stdout, os.Stderr))
+	}
+
 	// 1. Parse command-line flags
+	flag.Usage = func() {
+		fmt.Fprintf(flag.CommandLine.Output(), "Usage of %s:\n", os.Args[0])
+		flag.PrintDefaults()
+		fmt.Fprintln(flag.CommandLine.Output())
+		fmt.Fprint(flag.CommandLine.Output(), marketplace.UsageText())
+	}
 	providerFlag := flag.String("provider", "", "LLM provider: gemini, claude, openai, glm, deepseek, kimi, siliconflow")
 	modelFlag := flag.String("model", "", "Model name (e.g. gemini-2.5-flash, glm-4, gpt-4o)")
 	apiKeyFlag := flag.String("apikey", "", "LLM API Key")

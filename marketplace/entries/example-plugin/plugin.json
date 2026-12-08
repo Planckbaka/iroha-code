@@ -1,0 +1,6 @@
+{
+  "id": "example-plugin",
+  "name": "Example Plugin",
+  "version": "0.1.0",
+  "description": "Sample plugin shipped in this repository. It declares no MCP servers and no hooks."
+}

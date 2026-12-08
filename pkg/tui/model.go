@@ -24,6 +24,7 @@ var AllSlashCommands = []SlashMenuItem{
 	{"/team", "View multi-agent team status"},
 	{"/worktree", "View Git Worktree isolation status"},
 	{"/mcp", "View MCP plugin status (reload to rescan plugins)"},
+	{"/marketplace", "List, search, install, or uninstall marketplace skills and plugins"},
 	{"/bg", "View background task status"},
 	{"/skill", "Invoke a registered skill by name (e.g. /skill tdd-workflow)"},
 	{"/trace", "View tool call trace log for the current session"},

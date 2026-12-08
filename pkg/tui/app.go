@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/Planckbaka/iroha-code/pkg/agent"
 	"github.com/Planckbaka/iroha-code/pkg/config"
+	"github.com/Planckbaka/iroha-code/pkg/marketplace"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/google/uuid"
@@ -911,6 +913,21 @@ func (a *App) handleRawSlashCommand(inputVal string) bool {
 			}
 			sb.WriteString("\n  Use /mcp reload to rescan plugins")
 			replyLog = sb.String()
+		}
+
+	case "/marketplace":
+		sub := parts[1:]
+		if len(sub) == 0 {
+			sub = []string{"list", "--installed"}
+		}
+		var buf bytes.Buffer
+		if code := marketplace.Run(sub, &buf, &buf); code != 0 {
+			replyLog = StyleToolError.Render(strings.TrimRight(buf.String(), "\n"))
+		} else {
+			replyLog = strings.TrimRight(buf.String(), "\n")
+			if replyLog == "" {
+				replyLog = "(no marketplace entries)"
+			}
 		}
 
 	default:
