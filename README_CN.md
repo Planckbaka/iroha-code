@@ -1,19 +1,22 @@
 <p align="center">
-  <img src="https://img.shields.io/badge/Genkit--powered-Go%20SDK-00ADD8?style=for-the-badge&logo=go" alt="Genkit Powered">
-  <img src="https://img.shields.io/badge/TUI-Bubble%20Tea-FF75B5?style=for-the-badge&logo=terminal" alt="Bubble Tea TUI">
+  <img src="https://img.shields.io/badge/module-github.com%2FPlanckbaka%2Firoha--code-00ADD8?style=for-the-badge&logo=go" alt="Go module">
+  <img src="https://img.shields.io/badge/command-iroha-FF75B5?style=for-the-badge&logo=terminal" alt="iroha command">
 </p>
 
 <h1 align="center">🍃 iroha code 🍃</h1>
 
 <p align="center">
-  <strong>基于 Google Genkit 与 Charm TUI 构建的终端原生交互式 AI 智能体 (Agent) 命令行工具</strong>
+  <strong>终端里的 AI 编码智能体。命令名是 <code>iroha</code>。</strong>
   <br>
-  <em>专为极客与终端爱好者设计。编辑文件、运行 Shell 命令、跟踪规划进度、本地流式追踪分析。</em>
+  <em>Go module 为 <code>github.com/Planckbaka/iroha-code</code>。交互式 TUI、人工确认、本地工具。</em>
 </p>
 
 <p align="center">
   <a href="https://github.com/Planckbaka/iroha-code/actions/workflows/ci.yml">
     <img src="https://github.com/Planckbaka/iroha-code/actions/workflows/ci.yml/badge.svg" alt="CI">
+  </a>
+  <a href="https://github.com/Planckbaka/iroha-code/releases/tag/v0.1.0">
+    <img src="https://img.shields.io/badge/release-v0.1.0-blue" alt="v0.1.0">
   </a>
   <a href="https://go.dev/">
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go" alt="Go 版本">
@@ -21,60 +24,59 @@
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/许可证-Apache--2.0-blue" alt="许可证">
   </a>
-  <a href="https://github.com/Planckbaka/iroha-code/pulls">
-    <img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs Welcome">
-  </a>
 </p>
 
 <p align="center">
-  <a href="./README.md"><strong>🇺🇸 English Documentation</strong></a>
+  <a href="./README.md"><strong>English</strong></a>
 </p>
 
 ---
 
-## 🚀 欢迎使用 Iroha
+**Iroha** 是在你启动它的仓库里工作的交互式终端智能体。发布的命令名是 `iroha`。Go module 路径是 `github.com/Planckbaka/iroha-code`。入口是 `cmd/iroha`。
 
-**Iroha**（命令名为 `iroha`，Go module 为 `github.com/Planckbaka/iroha-code`，GitHub 仓库名为 [`iroha-code`](https://github.com/Planckbaka/iroha-code)）是一个响应极快、终端原生的交互式 AI 编码智能体（Coding Agent）。项目底层由 **Google Genkit (Go SDK)** 提供大模型调度与链路流式追踪支持，上层基于 **Charm Bubble Tea 终端 UI 框架** 构建精美的人机交互界面，旨在为您提供位于本地代码仓库的高效智能编程副驾驶。
+界面是自绘终端 UI，使用 Charm 的 [lipgloss](https://github.com/charmbracelet/lipgloss) 与 [glamour](https://github.com/charmbracelet/glamour)，以及原始屏幕渲染。
 
-与传统的纯文本 CLI 相比，Iroha 具备人性化的人机确认机制（Human-in-the-Loop）、完备的上下文持久化记忆、可扩展的 Hook 管线以及内置的流式软件工程工具集，能在保障安全的前提下帮助您敏捷重构代码。
-
----
-
-## ✨ 功能特性
-
-- **🍃 Google Genkit 核心驱动** — 采用 Genkit Go SDK 整合各大提供商模型（Gemini、Claude、OpenAI、DeepSeek、智谱 GLM 等），提供高强度的参数规范化与插件化模型路由。
-- **📊 实时流式链路追踪 (Observability)** — 零额外开销整合 OpenTelemetry 标准。通过 Genkit 调试服务启动，即可在本地 **Genkit Developer UI**（`localhost:4000`）中清晰审查 prompt 拼装、工具调用参数以及模型延迟明细。
-- **📟 精美 Bubble Tea 终端 UI** — 基于 Charm 栈构建的流式 UI，支持 HSL 渐变配色、终端尺寸自适应、交互式列表选择器以及 Markdown 语法高亮渲染。
-- **🛡️ 人机确认权限机制** — 内置三级安全执行模式（`默认` / `规划` / `自动`）。任何敏感工具调用（如写入文件或执行 shell 命令）前均会请求用户进行行内交互式授权，并包含本地 AI 自动审查保护。
-- **🪝 可扩展的 Hook 管线** — 拥有完整的 Hook 系统（`PreToolUse` / `PostToolUse` / `SessionStart`），允许您通过本地脚本动态阻断、注入或修改智能体的执行流。
-- **🧠 跨会话长期记忆** — 分层设计长期文件记忆（用户偏好、更正反馈、项目事实、外部引用），实现“即使关闭终端，记忆依然保留”。
-- **📝 结构化任务规划 (TODO)** — 会话级任务列表，配合强制任务打卡提醒（Nag Reminder），彻底杜绝智能体在漫长且复杂的修改步骤中“迷路”或产生死循环。
+本页只写当前 `iroha` 二进制实际会做的事。只出现在自动补全菜单里的斜杠命令，见 [当前二进制还没有的能力](#当前二进制还没有的能力)。
 
 ---
 
-## 🛠️ 快速开始
+## 安装
 
-### 1. 使用 Go 安装
-
-需要 Go 1.26 或更高版本。这条路径不依赖 GitHub Release：
+需要 Go 1.26 或更高版本。二进制名来自目录 `cmd/iroha`。
 
 ```bash
 go install github.com/Planckbaka/iroha-code/cmd/iroha@latest
 ```
 
-二进制名是 `iroha`（来自目录 `cmd/iroha`）。`go install` 会把它放到 `$(go env GOBIN)` 或 `$(go env GOPATH)/bin`。`@latest` 解析默认分支，因此 module 路径进入 `main` 之后即可使用。
+`go install` 把 `iroha` 写到 `$(go env GOBIN)`；`GOBIN` 为空时写到 `$(go env GOPATH)/bin`。
 
-### 2. 安装脚本
+### GitHub Release v0.1.0
+
+发布页：<https://github.com/Planckbaka/iroha-code/releases/tag/v0.1.0>
+
+每个压缩包里的二进制名都是 `iroha`。资源：
+
+| 文件 | 平台 |
+| --- | --- |
+| [`iroha_0.1.0_darwin_amd64.tar.gz`](https://github.com/Planckbaka/iroha-code/releases/download/v0.1.0/iroha_0.1.0_darwin_amd64.tar.gz) | macOS amd64 |
+| [`iroha_0.1.0_darwin_arm64.tar.gz`](https://github.com/Planckbaka/iroha-code/releases/download/v0.1.0/iroha_0.1.0_darwin_arm64.tar.gz) | macOS arm64 |
+| [`iroha_0.1.0_linux_amd64.tar.gz`](https://github.com/Planckbaka/iroha-code/releases/download/v0.1.0/iroha_0.1.0_linux_amd64.tar.gz) | Linux amd64 |
+| [`iroha_0.1.0_linux_arm64.tar.gz`](https://github.com/Planckbaka/iroha-code/releases/download/v0.1.0/iroha_0.1.0_linux_arm64.tar.gz) | Linux arm64 |
+| [`checksums.txt`](https://github.com/Planckbaka/iroha-code/releases/download/v0.1.0/checksums.txt) | SHA256 校验和 |
+
+之后匹配 `v*` 的 tag 由 [`.github/workflows/release.yml`](.github/workflows/release.yml) 用 [GoReleaser](.goreleaser.yml) 构建。包名格式是 `iroha_<version>_<os>_<arch>.tar.gz`，平台为 darwin/linux，架构为 amd64/arm64。
+
+### 安装脚本
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Planckbaka/iroha-code/main/install.sh | sh
 ```
 
-PATH 里有 `go` 时，脚本执行同一条 `go install`。没有 `go` 时，脚本会下载 `Planckbaka/iroha-code` 最新 Release 里的 `iroha_<version>_<os>_<arch>.tar.gz`。**目前还没有任何 Release**，所以这条下载会直接报错，不会猜测版本号。在打上第一个 tag 之前，请使用 Go。详见 [发布版本](#发布版本)。
+`PATH` 里有 `go` 时，脚本执行上面的 `go install`。没有 `go` 时，脚本从 `Planckbaka/iroha-code` 的最新 GitHub Release 下载 `iroha_<version>_<os>_<arch>.tar.gz`，并把名为 `iroha` 的二进制装到 `~/.local/bin`。
 
-没有已发布的 Homebrew tap。`brew tap Planckbaka/iroha-cli` 不能用来安装。
+没有 Homebrew tap。`brew tap Planckbaka/iroha-cli` 不能安装本项目。
 
-### 3. 从仓库编译
+### 从仓库编译
 
 ```bash
 git clone https://github.com/Planckbaka/iroha-code.git
@@ -83,165 +85,193 @@ go build -o iroha ./cmd/iroha
 ./iroha -h
 ```
 
-### 4. 配置向导
+---
 
-缺少 `~/.iroha.json` 时按空配置处理，不会直接退出。没有已保存的提供商、也没有 API Key 时，`iroha` 会打开配置向导，不会进入 TUI。配置文件不是合法 JSON 时仍会退出。`iroha -h` 不需要配置文件。
+## 当前可用的能力
 
-```bash
-iroha --provider gemini --model gemini-2.5-flash
-iroha --config
-```
+### 第一次启动
 
-> **支持的环境变量：**
-> - Gemini: `GEMINI_API_KEY`
-> - Claude: `ANTHROPIC_API_KEY`
-> - OpenAI: `OPENAI_API_KEY`
-> - 智谱 GLM-4: `ZHIPU_API_KEY`
-> - DeepSeek: `DEEPSEEK_API_KEY`
+配置文件是 `~/.iroha.json`。文件不存在时按空配置处理。JSON 不合法会退出。`iroha -h` 不需要配置文件。
 
-### 5. 打开 TUI
+没有已保存的提供商、也没有 API Key 时，`iroha` 打开配置向导，不进入 TUI。没有离线模型，也没有 `--provider simulate`。
 
-当前没有离线模型，也没有 `--provider simulate`。不带 Key 直接运行 `./iroha` 会停在配置向导。
+向导可选 `glm`、`openai`、`claude`、`deepseek`、`kimi`、`siliconflow`。优先级是命令行参数，然后是环境变量，然后是配置文件，最后是向导。
 
-只想看到欢迎界面、先不发送任务时，传入真实的提供商名称、任意非空 key，以及模式参数。`--default` 会跳过权限选择屏：
+只看欢迎卡、不发送任务时，传入提供商、任意非空 key，以及一个模式参数：
 
 ```bash
-./iroha --provider openai --model gpt-4o-mini --apikey local-preview --default
+iroha --provider openai --model gpt-4o-mini --apikey local-preview --default
 ```
 
-不带模式参数时，第一屏是 **Select Agent Permission Mode**。回车确认高亮的模式。
+提交任务会请求提供商。需要回答时使用真实 key。
 
-`/help`、`/permission`、`/sessions`、`/doctor` 在本地渲染。提交任务会请求对应提供商。需要真实回答时使用真实 key：
-
-```bash
-export OPENAI_API_KEY="..."
-./iroha --provider openai --model gpt-4o-mini
-```
-
-欢迎卡片的文字（来自 `RenderWelcomeCard`，不是录屏）是：
+欢迎卡（`RenderWelcomeCard`）内容是：
 
 ```
 Iroha Code  terminal coding agent
 
-  model  <model name>
-  mode   <permission mode>
+  model  <模型名>
+  mode   <权限模式>
 
   Type a task, or use /help, /sessions, /permission
 ```
 
-### 6. 30 秒 TUI 演示
+仓库里没有 GIF。见 [docs/media/README.md](docs/media/README.md)。
 
-仓库里没有 GIF 或 WebM。预留路径是 `docs/media/tui-demo.gif`（或 `docs/media/tui-demo.webm`），这两个文件都还没有提交。说明见 [docs/media/README.md](docs/media/README.md)。
+### 参数
 
-用本地编译的 `./iroha`：
+| 参数 | 作用 |
+| --- | --- |
+| `--provider` | `gemini`、`claude`、`openai`、`glm`、`deepseek`、`kimi`、`siliconflow` |
+| `--model` | 模型名，例如 `gemini-2.5-flash` 或 `gpt-4o` |
+| `--apikey` | API Key。覆盖环境变量和配置文件 |
+| `--baseurl` | API 基址 |
+| `--api-format` | `openai`（默认）或 `anthropic` |
+| `--config` | 打开配置向导 |
+| `--resume` | 打开会话选择器 |
+| `--last` | 恢复最近一次保存的会话 |
+| `--session <id>` | 恢复指定会话 |
+| `--fork <id>` | 把已保存会话复制成新 id |
+| `--yes`、`-y` | 以 **auto** 模式启动 |
+| `--plan`、`-p` | 以 **plan** 模式启动 |
+| `--default`、`-d` | 以 **default** 模式启动，并跳过模式选择屏 |
+| 末尾的词 | 在 TUI 里作为启动提示。没有模式参数时，模式是 **default** |
 
-1. `./iroha --provider openai --model gpt-4o-mini --apikey local-preview --default`
-2. 看欢迎卡片。
-3. 输入 `/help` 并回车。
-4. 输入 `/permission` 并回车，然后按 Esc。
-5. 按 Ctrl+C。
+`--teammate` 和 `--socket` 启动内部子进程，不是面向用户的团队命令。
 
-之后可以用 [VHS](https://github.com/charmbracelet/vhs) 或 asciinema 录制，并把文件提交到预留路径。不要放一张假装是录屏的占位图。
+### 提供商
 
----
+| 提供商 | 向导 | 默认模型 | 环境变量 |
+| --- | --- | --- | --- |
+| `glm` | 有 | `glm-4` | `ZHIPU_API_KEY` |
+| `openai` | 有 | `gpt-4o` | `OPENAI_API_KEY` |
+| `claude` | 有 | `claude-sonnet-4-6` | `ANTHROPIC_API_KEY` |
+| `deepseek` | 有 | `deepseek-chat` | `DEEPSEEK_API_KEY` |
+| `kimi` | 有 | `kimi-k2.6` | `MOONSHOT_API_KEY` |
+| `siliconflow` | 有 | `deepseek-ai/DeepSeek-V3` | `SILICONFLOW_API_KEY` |
+| `gemini` | 无 | 默认表里没有 | 请传 `--apikey` |
 
-## 🔍 链路追踪与可视化调试 (Genkit Developer UI)
+`openai`、`glm`、`deepseek`、`kimi`、`siliconflow` 走直接 HTTP 适配器。这些提供商上的 `--api-format anthropic` 在该提供商支持对应基址时使用 Anthropic 风格适配器。
 
-得益于 Google Genkit 原生引擎支持，Iroha 拥有卓越的 Telemetry 链路追踪能力。
+`claude` 和 `gemini` 会调用 `genkit.Init`（Anthropic 插件与 Google AI 插件）。Gemini 只存在于 `--provider gemini`。向导和 `ProviderDefaults` 里都没有它。未知提供商省略 `--model` 时，回退默认值是 GLM 的（`glm-4` 和 `ZHIPU_API_KEY`）。请同时传入 `--provider gemini --model ... --apikey ...`。
 
-若要在本地直观洞察 AI 智能体的思维链、上下文检索与工具执行流：
+本仓库没有配置 OpenTelemetry 导出，也不会监听 4000 端口。`iroha` 进程不会执行 `genkit start`。
 
-1. 导出本地开发环境变量：
-   ```bash
-   export GENKIT_ENV=dev
-   ```
-2. 在 Genkit Dev 服务挂载下启动 Agent 客户端：
-   ```bash
-   npx genkit start -- iroha
-   ```
-3. 在浏览器中打开 **`http://localhost:4000`**。您将看到一个实时渲染的流式可观测仪表盘，展示每一步 tool_call、耗时甘特图及完整的历史 Trace 数据。
+### 权限模式
 
----
+可以从参数和 `/permission` 设置的三种模式：
 
-## 💻 斜杠命令
+| 模式 | 如何设置 | 检查器的行为 |
+| --- | --- | --- |
+| **default** | `--default`、`-d` 或 `/permission default` | 内置 allow 规则不询问直接执行（`file_read`、`list_directory`、`search_grep`、`find_files`、`todo`、任务工具，以及 `permission.go` 里的其他 allow 规则）。其余操作会询问。`shell_run` 和 `file_write` 会先显示 AI 审查说明，然后等待你确认。 |
+| **plan** | `--plan`、`-p` 或 `/permission plan` | 拒绝 `file_write`、`file_edit`、`shell_run`、`background_run`，以及名字以 `mcp__` 开头的工具。其他工具按 allow 规则执行或询问。 |
+| **auto** | `--yes`、`-y` 或 `/permission auto` | 可信和低风险调用不询问。包括读取、`file_write`、`file_edit`，以及分类器视为可信的 shell（例如 `git status`、`go test`）。中风险和高风险仍会询问。`shell_run` 或 `file_write` 走到这条询问路径、且 AI 审查判定安全时，auto 模式会跳过询问。`file_write` 和 `file_edit` 属于低风险，auto 模式在审查之前就会放行。 |
 
-在 TUI 聊天输入框内，以 `/` 开头运行控制指令：
+询问时的选项是：**Y** 允许这一次，**N** 拒绝，**A** 在本次会话内允许该工具名，**E** 编辑命令、内容或路径，**?** 让模型解释。有 diff 时按 `d` 切换显示。
 
-| 斜杠命令 | 功能说明 |
-|---------|---------|
-| `/mode <default\|plan\|auto>` | 动态切换安全权限执行模式 |
-| `/rules` | 打印并审查当前已授权或拦截的路径/工具安全规则 |
-| `/hooks [reload]` | 查看当前活动的 Hook 脚本，或即时重新加载 Hook 配置 |
-| `/memory` | 查看持久化项目记忆、更正事实及用户偏好 |
-| `/sessions` | 打开历史会话交互式选择器，无缝载入或分支（Fork）历史上下文 |
-| `/exit` | 安全保存持久化记忆与 Session 状态并退出程序 |
+没有模式参数、也没有末尾提示词时，第一屏是 **Select Agent Permission Mode**。它列出 Plan、Default、AcceptEdits、Auto、Bypass。确认某一行时，屏幕上的标签会传给 `modeToPermMode`。该函数只识别 `plan`、`plan mode (read-only)`、`auto`、`auto mode (automated)`。因此屏幕上的每个标签最终都会设成 **default**。请使用参数或 `/permission plan|auto|default`。
 
----
+`acceptEdits` 和 `bypassPermissions` 是模式常量。`/permission` 会把参数转成小写，这两种写法会被拒绝。模式选择屏也不能选中它们。
 
-## 🚦 三级权限执行模式
+严重的 shell 模式（`sudo`、`rm -rf`，以及其他 deny 规则）在模式判断之前就会被拒绝。
 
-为了确保系统级敏感操作（如运行随机 shell 代码、重构核心包配置文件）的绝对安全，Iroha 划分了三种模式：
+### 实际会执行的斜杠命令
 
-- **🛡️ 默认模式 (Default)**：对所有写文件、读目录、运行 shell 工具的操作，前置进行行内用户确认（输入 `y` 授权，`n` 拒绝，`a` 设为该会话此工具的白名单规则）。在确认前会前置运行 `🤖 ai-review` 离线代码安全评估。
-- **📖 规划模式 (Plan)**：严格只读模式。Agent 只能读取文件、检索 grep、进行逻辑演算，所有涉及修改或执行的工具调用都会被底层安全熔断直接拒绝。
-- **🚀 自动模式 (Auto)**：高吞吐量无人值守模式。若离线安全评估系统将该命令标记为“100% 安全”，Agent 将自动静默执行，最大限度减少人机打扰。
+| 命令 | 作用 |
+| --- | --- |
+| `/help`、`/commands` | 打印帮助卡。帮助卡列出自动补全菜单里的全部名字，包括处理器并不执行的名字。 |
+| `/permission` | 打开模式选择屏 |
+| `/permission default\|plan\|auto` | 设置对应模式 |
+| `/rules` | 打印内存中的 allow/deny 规则 |
+| `/stats` | 会话 id、模型、模式、轮次、token 和费用估算 |
+| `/sessions` | 会话选择器。已保存会话是 `~/.iroha/sessions/` 里的 JSON 文件 |
+| `/mcp` | 列出已经启动的 MCP 服务器 |
+| `/mcp reload` | 从这些服务器重新发现工具。不会重新读取 `plugins.json` |
+| `/exit`、`/quit` | 退出 TUI |
 
----
+`/help` 提到 Ctrl+Y 和 Ctrl+D。按键处理实现了 Ctrl+C（中止当前轮，空闲时退出）以及 PgUp/PgDn。没有实现 Ctrl+Y 和 Ctrl+D。
 
-## 📂 架构简图
+### Hooks
 
-```
-                        ┌────────────────────────┐
-                        │       cmd/iroha        │  <-- CLI 配置与程序入口
-                        └───────────┬────────────┘
-                                    │
-                        ┌───────────▼────────────┐
-                        │       pkg/agent        │  <-- 运行器、记忆层、Hook、任务规划
-                        └───────────┬────────────┘
-                                    │
-            ┌───────────────────────┼───────────────────────┐
-            ▼                       ▼                       ▼
- ┌────────────────────┐   ┌────────────────────┐   ┌────────────────────┐
- │      pkg/llm       │   │      pkg/tui       │   │     pkg/config     │
- │ (Genkit Go SDK     │   │ (Bubble Tea 事件环、│   │ (向导生成器、      │
- │  适配层 & 链路追踪) │   │  Lipgloss 配色渲染、│   │  JSON 读写器)       │
- └────────────────────┘   │  Markdown 解析渲染) │   └────────────────────┘
-                          └────────────────────┘
-```
+进程启动时从 `~/.iroha/hooks.json` 和 `./.iroha/hooks.json` 加载。没有可用的 `/hooks` 命令。Go 里有 `Reload`，TUI 不会调用它。
 
----
+文件示例：
 
-## 🤝 参与贡献
-
-我们极其欢迎任何形式的 Pull Request 与 Issue！请通读我们的 [贡献指南 (CONTRIBUTING.md)](CONTRIBUTING.md) 以快速搭建您的本地 TUI 调试与测试环境。
-
-本仓库支持并在 CI 单元测试通过后鼓励使用 **Automerge (自动合并)**，以保证项目敏捷的开源迭代节奏。
-
----
-
-## 发布版本
-
-[`.github/workflows/release.yml`](.github/workflows/release.yml) 在推送匹配 `v*` 的 tag 时运行。它会先跑测试，再由 [GoReleaser](.goreleaser.yml) 发布 Linux 与 macOS（`amd64` 与 `arm64`）的 `iroha_<version>_<os>_<arch>.tar.gz`。压缩包里的二进制名是 `iroha`。
-
-这个仓库目前没有 GitHub Release。请等 module 路径 `github.com/Planckbaka/iroha-code` 进入 `main` 之后再打 tag。旧树上的 module 路径是 `iroha`，`go install` 拉不下来。
-
-在 `main` 上发布 `v0.1.0`：
-
-1. 打开 <https://github.com/Planckbaka/iroha-code/releases/new>。
-2. Tag 填 `v0.1.0`，目标分支选 `main`，并选择 **Create new tag on publish**。
-3. 标题写 `v0.1.0`，然后发布。
-
-或者在 `main` 的检出目录里：
-
-```bash
-git switch main
-git pull
-git tag v0.1.0
-git push origin v0.1.0
+```json
+{
+  "hooks": {
+    "SessionStart": [{ "command": "echo session-start" }],
+    "PreToolUse": [{ "command": "cat >/dev/null", "matcher": "shell_run" }],
+    "PostToolUse": [{ "command": "echo done >&2" }]
+  }
+}
 ```
 
-推送 tag 会启动 Release workflow，并由它上传构建产物。
+`type` 默认是 `command`。`http` 和 `llm-prompt` 也会被分发。命令 hook 的退出码：0 继续，1 阻断，2 把 stderr 附加为注释。其他退出码也会阻断。stdout 上的 JSON 会按结构化决定解析。
 
-## 📄 开源许可证
+Runner 创建时触发 `SessionStart`。工具执行前触发 `PreToolUse`（阻断则跳过该工具；hook 也可以改写工具输入）。工具执行后触发 `PostToolUse`。同一套加载逻辑在对应时机还会运行 `UserPrompt`、`AgentResponse`、`SessionEnd`、`ToolError` 和 `Compaction`。
 
-本项目基于 Apache 2.0 开源许可证发布 - 详情参见 [LICENSE](LICENSE) 文件。
+### 记忆、任务和 skills
+
+记忆文件在 `~/.iroha/memory/` 和 `./.iroha/memory/`（YAML frontmatter，类型为 `user`、`feedback`、`project`、`reference`）。匹配的条目会写进系统提示。模型可以调用 `memory_save`、`memory_list`、`memory_search`、`memory_update`、`memory_delete`、`memory_dream`。`/memory` 没有实现。
+
+`todo` 是会话级清单。连续三轮没有更新时，提示里会加上提醒。
+
+`task_create`、`task_update`、`task_list`、`task_get` 把任务图写在 `.tasks/`。
+
+`~/.iroha/skills/<name>/` 和 `<项目>/.iroha/skills/<name>/` 下的 `SKILL.md` 会在每一轮复制进系统提示。`skill.json` 清单不会被加载（`LoadSkills` 从未被调用）。`/skill` 没有实现。
+
+### 模型可以调用的工具
+
+每个工具都经过上面的权限检查。已注册的名字：
+
+- 文件与搜索：`file_read`、`file_write`、`file_edit`、`file_edit_batch`、`list_directory`、`search_grep`、`find_files`
+- Shell：`shell_run`、`background_run`、`check_background`
+- 计划与记忆：`todo`、`memory_save`、`memory_list`、`memory_search`、`memory_update`、`memory_delete`、`memory_dream`、`task_create`、`task_update`、`task_list`、`task_get`
+- Web：`web_fetch`（HTTP/HTTPS，拦截私有地址）、`web_search`（默认抓取 DuckDuckGo HTML；`~/.iroha.json` 里设置了 `web_search.searxng_url` 时改用 SearXNG）
+- 同样已注册、但没有单独的 CLI 界面：`schedule_create`、`schedule_list`、`schedule_delete`、`spawn_subagent`、`spawn_teammate`、`list_teammates`、`send_message`、`read_inbox`、`broadcast`、`protocol_*` 与 `agent_*` 工具、`worktree_create`、`worktree_list`、`worktree_status`、`worktree_enter`、`worktree_closeout`、`mcp_server_list`、`lsp_goto_definition`、`lsp_find_references`、`lsp_document_symbols`、`lsp_hover`、`lsp_diagnostics`（内置服务器命令是 `gopls`、`typescript-language-server`、`pyright-langserver`、`rust-analyzer`，需要这些二进制在 `PATH` 上；`~/.iroha.json` 里非空的 `lsp_servers` 会与这些默认值合并）、`agent_watch_ci`
+
+`shell_run` 和 `background_run` 在开关打开时调用 `WrapSandboxCommand`（默认打开）。macOS 在 `PATH` 里有 `sandbox-exec` 时使用它。Linux 在 `PATH` 里有 `bwrap` 时使用它。助手程序不存在时，命令不加这层包装并写一条警告日志。没有 sandbox 参数。文件工具也会拒绝跑出工作区的路径穿越。
+
+### MCP 插件
+
+启动时读取 `<项目>/.iroha/plugins.json`。文件不存在时，会写入一份默认配置：一个 GitHub MCP 服务器（`npx -y @modelcontextprotocol/server-github`），`GITHUB_PERSONAL_ACCESS_TOKEN` 为空，然后尝试启动每个服务器。启动失败的服务器会被跳过。`/mcp` 打印已经连上的服务器。这些服务器发现的动态工具会加入工具列表。`plugins.json` 里的新条目要等下一次进程启动才会加载。
+
+---
+
+## 当前二进制还没有的能力
+
+下面这些名字尚未完成，或根本不存在。`/help` 和斜杠菜单仍会打印其中一部分。输入它们会得到 `Unknown command`。
+
+- Headless、仅打印、或不进入 TUI 的执行方式。末尾参数是 TUI 里的一条提示。
+- Web UI，以及追踪 UI。本仓库没有导出 OpenTelemetry，也不会打开 `localhost:4000`。
+- Homebrew。
+- 离线模型。
+- 列出来但没有处理函数的斜杠命令：`/hooks`、`/memory`、`/prompt`、`/sections`、`/task`、`/team`、`/worktree`、`/bg`、`/skill`、`/trace`、`/resume`、`/doctor`，以及 `/mode` 和 `/todo`。拒绝提示里写的是 `/mode plan`。真正能设置 plan 模式的命令是 `/permission plan`。
+- Ctrl+Y 和 Ctrl+D。终端输入会被解码，然后被忽略。
+- 从模式选择屏选中 AcceptEdits 或 Bypass。
+- 配置向导里的 Gemini。
+- `skill.json` 的触发类型。只有 `SKILL.md` 的正文会被注入。
+- 录好的 TUI 演示。`docs/media/tui-demo.gif` 和 `docs/media/tui-demo.webm` 只是预留路径，没有提交。
+
+---
+
+## 目录
+
+```
+cmd/iroha          参数解析、配置、启动 TUI
+pkg/agent          runner、权限、hooks、记忆、工具
+pkg/llm            提供商适配器（直接 HTTP；Claude 与 Gemini 走 Genkit）
+pkg/tui            终端 UI
+pkg/config         ~/.iroha.json 与配置向导
+```
+
+---
+
+## 参与贡献
+
+见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 许可证
+
+Apache 2.0。见 [LICENSE](LICENSE)。

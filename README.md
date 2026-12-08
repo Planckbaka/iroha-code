@@ -1,19 +1,22 @@
 <p align="center">
-  <img src="https://img.shields.io/badge/Genkit--powered-Go%20SDK-00ADD8?style=for-the-badge&logo=go" alt="Genkit Powered">
-  <img src="https://img.shields.io/badge/TUI-Bubble%20Tea-FF75B5?style=for-the-badge&logo=terminal" alt="Bubble Tea TUI">
+  <img src="https://img.shields.io/badge/module-github.com%2FPlanckbaka%2Firoha--code-00ADD8?style=for-the-badge&logo=go" alt="Go module">
+  <img src="https://img.shields.io/badge/command-iroha-FF75B5?style=for-the-badge&logo=terminal" alt="iroha command">
 </p>
 
 <h1 align="center">🍃 iroha code 🍃</h1>
 
 <p align="center">
-  <strong>An interactive, terminal-native AI Coding Agent CLI powered by Google Genkit & Charm TUI</strong>
+  <strong>A terminal AI coding agent. Command name <code>iroha</code>.</strong>
   <br>
-  <em>Designed for developers who love the terminal. Edit files, run shell commands, track tasks, and trace flows locally.</em>
+  <em>Go module <code>github.com/Planckbaka/iroha-code</code>. Interactive TUI, human approval, and local tools.</em>
 </p>
 
 <p align="center">
   <a href="https://github.com/Planckbaka/iroha-code/actions/workflows/ci.yml">
     <img src="https://github.com/Planckbaka/iroha-code/actions/workflows/ci.yml/badge.svg" alt="CI">
+  </a>
+  <a href="https://github.com/Planckbaka/iroha-code/releases/tag/v0.1.0">
+    <img src="https://img.shields.io/badge/release-v0.1.0-blue" alt="v0.1.0">
   </a>
   <a href="https://go.dev/">
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go" alt="Go Version">
@@ -21,62 +24,59 @@
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-Apache--2.0-blue" alt="License">
   </a>
-  <a href="https://github.com/Planckbaka/iroha-code/pulls">
-    <img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs Welcome">
-  </a>
 </p>
 
 <p align="center">
-  <a href="./README_CN.md"><strong>🇨🇳 中文文档</strong></a>
+  <a href="./README_CN.md"><strong>中文文档</strong></a>
 </p>
 
 ---
 
-## 🚀 Welcome to Iroha
+**Iroha** is an interactive terminal agent for the repository you launch it in. The shipped command is `iroha`. The Go module path is `github.com/Planckbaka/iroha-code`. The entry point is `cmd/iroha`.
 
-**Iroha** (command `iroha`, module `github.com/Planckbaka/iroha-code`, repository [`iroha-code`](https://github.com/Planckbaka/iroha-code)) is a highly responsive, terminal-native interactive AI coding agent. By bridging **Google Genkit (Go SDK)** for backend LLM orchestration and **Charm's Bubble Tea TUI framework** for the user interface, Iroha provides developers with an intelligent copilot that operates directly in their local repository workspace.
+The interface is a custom terminal UI built with Charm [lipgloss](https://github.com/charmbracelet/lipgloss) and [glamour](https://github.com/charmbracelet/glamour), and a raw screen renderer.
 
-Unlike traditional text-only CLI tools, Iroha features interactive human-in-the-loop approvals, full contextual memory, extensible Hook pipelines, and built-in SWE tools to inspect and modify codebase structures safely.
-
----
-
-## ✨ Features
-
-- **🍃 Google Genkit Core Engine** — Uses Genkit Go SDK under the hood for unified multi-provider routing (Gemini, Claude, OpenAI, DeepSeek, GLM, etc.) and fully structured parameter parsing.
-- **📊 Real-time Trace Observability** — Built-in OpenTelemetry tracing. Run under the Genkit dev server to visual every step (prompt variables, tool calls, and model latencies) in the **Genkit Developer UI** at `localhost:4000`.
-- **📟 Premium Bubble Tea TUI** — Terminal UI built with Charm stack (`Bubble Tea`, `Lipgloss`, and `Glamour`) featuring smooth styling, interactive selections, and markdown syntax rendering.
-- **🛡️ Human-in-the-Loop Permissions** — Dynamic three-level safety model (`Default` / `Plan` / `Auto`) with interactive user confirmation for sensitive tool invocations (such as writing files or running shell tests).
-- **🪝 Extensible Hook Pipelines** — Seamless hook hooks (`PreToolUse` / `PostToolUse` / `SessionStart`) to intercept, blocks, or auto-annotate agent decisions.
-- **🧠 Cross-Session Long-term Memory** — Persistent local memory segmented into user preferences, feedback corrections, project facts, and external references that survive terminal restarts.
-- **📝 Structured Task Checklist** — Dynamic session-level TODO checklist tracking with proactive nag reminders to prevent the agent from looping or losing track of its goals.
+This page describes what the `iroha` binary does in this tree. Slash names that only appear in the autocomplete menu are listed under [Not in this binary yet](#not-in-this-binary-yet).
 
 ---
 
-## 🛠️ Quick Start
+## Install
 
-### 1. Install with Go
-
-Go 1.26 or newer. This is the install that works with no GitHub Release:
+Go 1.26 or newer. The binary name comes from the `cmd/iroha` directory.
 
 ```bash
 go install github.com/Planckbaka/iroha-code/cmd/iroha@latest
 ```
 
-The binary name is `iroha`, taken from the `cmd/iroha` directory. `go install` puts it in `$(go env GOBIN)` or `$(go env GOPATH)/bin`.
+`go install` writes `iroha` to `$(go env GOBIN)`, or to `$(go env GOPATH)/bin` when `GOBIN` is empty.
 
-`go install ...@latest` resolves the default branch. It works once this module path is on `main`.
+### GitHub Release v0.1.0
 
-### 2. Installer script
+Release page: <https://github.com/Planckbaka/iroha-code/releases/tag/v0.1.0>
+
+Each archive contains a binary named `iroha`. Assets:
+
+| File | Platform |
+| --- | --- |
+| [`iroha_0.1.0_darwin_amd64.tar.gz`](https://github.com/Planckbaka/iroha-code/releases/download/v0.1.0/iroha_0.1.0_darwin_amd64.tar.gz) | macOS amd64 |
+| [`iroha_0.1.0_darwin_arm64.tar.gz`](https://github.com/Planckbaka/iroha-code/releases/download/v0.1.0/iroha_0.1.0_darwin_arm64.tar.gz) | macOS arm64 |
+| [`iroha_0.1.0_linux_amd64.tar.gz`](https://github.com/Planckbaka/iroha-code/releases/download/v0.1.0/iroha_0.1.0_linux_amd64.tar.gz) | Linux amd64 |
+| [`iroha_0.1.0_linux_arm64.tar.gz`](https://github.com/Planckbaka/iroha-code/releases/download/v0.1.0/iroha_0.1.0_linux_arm64.tar.gz) | Linux arm64 |
+| [`checksums.txt`](https://github.com/Planckbaka/iroha-code/releases/download/v0.1.0/checksums.txt) | SHA256 checksums |
+
+Later tags that match `v*` are built by [`.github/workflows/release.yml`](.github/workflows/release.yml) with [GoReleaser](.goreleaser.yml). The archive name pattern is `iroha_<version>_<os>_<arch>.tar.gz` for darwin/linux and amd64/arm64.
+
+### Installer script
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Planckbaka/iroha-code/main/install.sh | sh
 ```
 
-If `go` is on `PATH`, the script runs the same `go install` command. If `go` is missing, it downloads `iroha_<version>_<os>_<arch>.tar.gz` from the latest GitHub Release of `Planckbaka/iroha-code`. **No release is published yet**, so that download path stops with an error instead of guessing a tag. Use Go until the first tag exists. See [Releases](#releases).
+When `go` is on `PATH`, the script runs the `go install` command above. When `go` is missing, it downloads `iroha_<version>_<os>_<arch>.tar.gz` from the latest GitHub Release of `Planckbaka/iroha-code` and installs the `iroha` binary into `~/.local/bin`.
 
-No Homebrew tap is published. `brew tap Planckbaka/iroha-cli` is not a valid install.
+There is no Homebrew tap. `brew tap Planckbaka/iroha-cli` does not install this project.
 
-### 3. Build from a clone
+### Build from a clone
 
 ```bash
 git clone https://github.com/Planckbaka/iroha-code.git
@@ -85,42 +85,27 @@ go build -o iroha ./cmd/iroha
 ./iroha -h
 ```
 
-### 4. Configuration wizard
+---
 
-A missing `~/.iroha.json` is an empty config, not a fatal error. With no saved provider and no API key, `iroha` opens the setup wizard. It does not enter the TUI. A config file that is not valid JSON still exits. `iroha -h` lists flags without a config file.
+## What works today
 
-```bash
-iroha --provider gemini --model gemini-2.5-flash
-iroha --config
-```
+### First launch
 
-> **Supported environment variables:**
-> - Gemini: `GEMINI_API_KEY`
-> - Claude: `ANTHROPIC_API_KEY`
-> - OpenAI: `OPENAI_API_KEY`
-> - Zhipu GLM: `ZHIPU_API_KEY`
-> - DeepSeek: `DEEPSEEK_API_KEY`
+Config lives in `~/.iroha.json`. A missing file is an empty config. Invalid JSON exits. `iroha -h` lists flags without a config file.
 
-### 5. Open the TUI
+With no saved provider and no API key, `iroha` opens the setup wizard and does not enter the TUI. There is no offline model and no `--provider simulate` flag.
 
-There is no offline model and no `--provider simulate` flag. `./iroha` with an empty key stays in the wizard.
+The wizard offers `glm`, `openai`, `claude`, `deepseek`, `kimi`, and `siliconflow`. Priority is CLI flag, then environment variable, then the config file, then the wizard.
 
-To show the welcome screen without sending a prompt, pass a real provider name, any non-empty key, and a mode flag. `--default` skips the permission picker:
+To open the welcome card without sending a prompt, pass a provider, any non-empty key, and a mode flag:
 
 ```bash
-./iroha --provider openai --model gpt-4o-mini --apikey local-preview --default
+iroha --provider openai --model gpt-4o-mini --apikey local-preview --default
 ```
 
-With no mode flag, the first screen is **Select Agent Permission Mode**. Enter confirms the highlighted mode.
+A submitted task calls the provider. Use a real key when you want answers.
 
-`/help`, `/permission`, `/sessions`, and `/doctor` render locally. A submitted task calls the provider. Use a real key when you want answers:
-
-```bash
-export OPENAI_API_KEY="..."
-./iroha --provider openai --model gpt-4o-mini
-```
-
-The welcome card text (from `RenderWelcomeCard`, not a recording) is:
+The welcome card (`RenderWelcomeCard`) is:
 
 ```
 Iroha Code  terminal coding agent
@@ -131,119 +116,162 @@ Iroha Code  terminal coding agent
   Type a task, or use /help, /sessions, /permission
 ```
 
-### 6. 30-second TUI demo
+No GIF is stored in the repo. See [docs/media/README.md](docs/media/README.md).
 
-No GIF or WebM is in this repository. The reserved path is `docs/media/tui-demo.gif` (or `docs/media/tui-demo.webm`). Those files are not committed. See [docs/media/README.md](docs/media/README.md).
+### Flags
 
-From a local `./iroha` build:
+| Flag | Effect |
+| --- | --- |
+| `--provider` | `gemini`, `claude`, `openai`, `glm`, `deepseek`, `kimi`, `siliconflow` |
+| `--model` | Model name, for example `gemini-2.5-flash` or `gpt-4o` |
+| `--apikey` | API key. Overrides the environment variable and the config file |
+| `--baseurl` | API base URL |
+| `--api-format` | `openai` (default) or `anthropic` |
+| `--config` | Run the setup wizard |
+| `--resume` | Open the session picker |
+| `--last` | Resume the newest saved session |
+| `--session <id>` | Resume that session id |
+| `--fork <id>` | Copy a saved session into a new id |
+| `--yes`, `-y` | Start in **auto** mode |
+| `--plan`, `-p` | Start in **plan** mode |
+| `--default`, `-d` | Start in **default** mode and skip the mode screen |
+| trailing words | Startup prompt inside the TUI. With no mode flag, the mode is **default** |
 
-1. `./iroha --provider openai --model gpt-4o-mini --apikey local-preview --default`
-2. Read the welcome card (`Iroha Code`, model `gpt-4o-mini`, mode `default`).
-3. Type `/help` and press Enter.
-4. Type `/permission` and press Enter, then Esc.
-5. Press Ctrl+C.
+`--teammate` and `--socket` start an internal child process. They are not a user-facing team command.
 
-Record that with [VHS](https://github.com/charmbracelet/vhs) or asciinema and commit the file at the reserved path. Do not add a placeholder image that pretends to be the recording.
+### Providers
 
----
+| Provider | Wizard | Default model | Environment variable |
+| --- | --- | --- | --- |
+| `glm` | yes | `glm-4` | `ZHIPU_API_KEY` |
+| `openai` | yes | `gpt-4o` | `OPENAI_API_KEY` |
+| `claude` | yes | `claude-sonnet-4-6` | `ANTHROPIC_API_KEY` |
+| `deepseek` | yes | `deepseek-chat` | `DEEPSEEK_API_KEY` |
+| `kimi` | yes | `kimi-k2.6` | `MOONSHOT_API_KEY` |
+| `siliconflow` | yes | `deepseek-ai/DeepSeek-V3` | `SILICONFLOW_API_KEY` |
+| `gemini` | no | none in the defaults table | pass `--apikey` |
 
-## 🔍 Observability & Local Tracing (Genkit Developer UI)
+`openai`, `glm`, `deepseek`, `kimi`, and `siliconflow` use a direct HTTP adapter. `--api-format anthropic` on those providers uses the Anthropic-style adapter when the provider supports that base URL.
 
-Thanks to the native Google Genkit engine, Iroha supports full telemetry out of the box.
+`claude` and `gemini` call `genkit.Init` (Anthropic plugin and Google AI plugin). Gemini is only the `--provider gemini` flag. It is absent from the wizard and from `ProviderDefaults`. If you omit `--model` for an unknown provider name, the fallback defaults are GLM's (`glm-4` and `ZHIPU_API_KEY`). Pass `--provider gemini --model ... --apikey ...` together.
 
-To inspect, debug, and monitor how the AI agent thinks, calls tools, and parses files:
+This repository does not configure an OpenTelemetry exporter and does not listen on port 4000. The `iroha` process does not run `genkit start`.
 
-1. Export local dev environment variable:
-   ```bash
-   export GENKIT_ENV=dev
-   ```
-2. Start the agent CLI under the Genkit Dev Server hook:
-   ```bash
-   npx genkit start -- iroha
-   ```
-3. Open **`http://localhost:4000`** in your browser. You will see an interactive dashboard displaying full execution traces, latency timelines, and visual model invocation steps.
+### Permission modes
 
----
+Three modes are reachable from flags and from `/permission`:
 
-## 💻 Slash Commands
+| Mode | How to set it | What the checker does |
+| --- | --- | --- |
+| **default** | `--default`, `-d`, or `/permission default` | Built-in allow rules run without a prompt (`file_read`, `list_directory`, `search_grep`, `find_files`, `todo`, task tools, and the other rules in `permission.go`). Anything else asks. `shell_run` and `file_write` still show an AI review note, then wait for you. |
+| **plan** | `--plan`, `-p`, or `/permission plan` | Denies `file_write`, `file_edit`, `shell_run`, `background_run`, and tool names that start with `mcp__`. Other tools follow allow rules or ask. |
+| **auto** | `--yes`, `-y`, or `/permission auto` | Trusted and low-risk calls run without a prompt. That includes reads, `file_write`, `file_edit`, and shell commands the classifier treats as trusted (for example `git status`, `go test`). Medium and high risk still ask. When `shell_run` or `file_write` is on that ask path and the AI review marks it safe, auto mode skips the prompt. `file_write` and `file_edit` are low risk, so auto mode allows them before that review. |
 
-Inside the interactive chat TUI, prefix your line with `/` to run control commands:
+On an ask, the card is **Y** allow once, **N** deny, **A** allow that tool name for the rest of the session, **E** edit the command, content, or path, **?** ask the model to explain. `d` toggles a diff when one is present.
 
-| Command | Description |
-|---------|-------------|
-| `/mode <default\|plan\|auto>` | Switch active safety permission mode |
-| `/rules` | View active path and tool authorization rules |
-| `/hooks [reload]` | List current active Hook scripts or reload them |
-| `/memory` | Inspect durable project memories and user preferences |
-| `/sessions` | Switch between historical persistence sessions in a TUI selection list |
-| `/exit` | Safely save memory state and exit |
+With no mode flag and no trailing prompt, the first screen is **Select Agent Permission Mode**. It lists Plan, Default, AcceptEdits, Auto, and Bypass. Confirming a row passes the on-screen label through `modeToPermMode`. That function only maps `plan`, `plan mode (read-only)`, `auto`, and `auto mode (automated)`. Every label on the screen therefore sets **default**. Use a flag or `/permission plan|auto|default`.
 
----
+`acceptEdits` and `bypassPermissions` exist as mode constants. `/permission` lowercases its argument, so those spellings are rejected. The mode screen cannot select them either.
 
-## 🚦 Three-Level Permission Modes
+Severe shell patterns (`sudo`, `rm -rf`, and the other deny rules) are denied before the mode check.
 
-To ensure sensitive operations (like executing shell commands or overwriting configuration files) are safe, Iroha features three execution modes:
+### Slash commands that run
 
-- **🛡️ Default Mode**: Requests your explicit inline authorization (`y` to allow, `n` to reject, `a` to trust always for this tool) for all sensitive operations. Includes an offline AI review step (`🤖 ai-review`) verifying command safety beforehand.
-- **📖 Plan Mode (Read-only)**: Restricts the agent to reading files, grep searching, and planning. Shell command execution and file modification tools are strictly blocked.
-- **🚀 Auto Mode**: Automatically executes commands and writes files silently if the offline AI reviewer marks the operation as safe, minimizing human interruption.
+| Command | What it does |
+| --- | --- |
+| `/help`, `/commands` | Print the help card. The card lists every name in the autocomplete menu, including names the handler does not run. |
+| `/permission` | Open the mode screen |
+| `/permission default\|plan\|auto` | Set that mode |
+| `/rules` | Print the in-memory allow/deny rules |
+| `/stats` | Session id, model, mode, rounds, tokens, and a cost estimate |
+| `/sessions` | Session picker. Saved sessions are JSON files in `~/.iroha/sessions/` |
+| `/mcp` | List MCP servers already started |
+| `/mcp reload` | Rediscover tools from those servers. It does not re-read `plugins.json` |
+| `/exit`, `/quit` | Leave the TUI |
 
----
+`/help` mentions Ctrl+Y and Ctrl+D. The key handler implements Ctrl+C (abort the turn, or quit when idle) and PgUp/PgDn. It does not implement Ctrl+Y or Ctrl+D.
 
-## 📂 Architecture Overview
+### Hooks
 
-```
-                        ┌────────────────────────┐
-                        │       cmd/iroha        │  <-- CLI Config & Entry
-                        └───────────┬────────────┘
-                                    │
-                        ┌───────────▼────────────┐
-                        │       pkg/agent        │  <-- Runner, Memory, Hook, Task
-                        └───────────┬────────────┘
-                                    │
-            ┌───────────────────────┼───────────────────────┐
-            ▼                       ▼                       ▼
- ┌────────────────────┐   ┌────────────────────┐   ┌────────────────────┐
- │      pkg/llm       │   │      pkg/tui       │   │     pkg/config     │
- │ (Genkit Go SDK     │   │ (Bubble Tea Event, │   │ (Setup Wizard,     │
- │  Adapter &         │   │  Lipgloss Styles,  │   │  JSON Config)      │
- │  OTel Tracing)     │   │  Markdown Render)  │   │                    │
- └────────────────────┘   └────────────────────┘   └────────────────────┘
-```
+Hooks load at process start from `~/.iroha/hooks.json` and `./.iroha/hooks.json`. There is no working `/hooks` command. `Reload` exists in Go and is not called from the TUI.
 
----
+A file looks like:
 
-## 🤝 Contributing
-
-We welcome contributions of all kinds! Please read our [Contributing Guide](CONTRIBUTING.md) to set up your local development environment.
-
-We encourage enabling **automerge** on pull requests once continuous integration (CI) tests pass successfully to keep development swift and automated.
-
----
-
-## Releases
-
-[`.github/workflows/release.yml`](.github/workflows/release.yml) runs when a tag matching `v*` is pushed. It runs the test suite, then [GoReleaser](.goreleaser.yml) publishes `iroha_<version>_<os>_<arch>.tar.gz` for Linux and macOS (`amd64` and `arm64`). The archive contains a binary named `iroha`.
-
-This repository has no GitHub Release yet. Tagging the old tree would publish module path `iroha`, which `go install` cannot fetch. Tag only after the module path `github.com/Planckbaka/iroha-code` is on `main`.
-
-Publish `v0.1.0` from `main`:
-
-1. Open <https://github.com/Planckbaka/iroha-code/releases/new>.
-2. Set the tag to `v0.1.0`, target `main`, and choose **Create new tag on publish**.
-3. Title the release `v0.1.0` and publish it.
-
-Or from a checkout of `main`:
-
-```bash
-git switch main
-git pull
-git tag v0.1.0
-git push origin v0.1.0
+```json
+{
+  "hooks": {
+    "SessionStart": [{ "command": "echo session-start" }],
+    "PreToolUse": [{ "command": "cat >/dev/null", "matcher": "shell_run" }],
+    "PostToolUse": [{ "command": "echo done >&2" }]
+  }
+}
 ```
 
-The tag push starts the Release workflow, which uploads the assets.
+`type` defaults to `command`. `http` and `llm-prompt` are also dispatched. For a command hook, exit 0 continues, exit 1 blocks, exit 2 appends stderr as a note. Other exit codes block. JSON on stdout is parsed as a structured decision.
 
-## 📄 License
+The runner fires `SessionStart` when the runner is created, `PreToolUse` before a tool runs (a block skips the tool; a hook can also rewrite the tool input), and `PostToolUse` after it. The same loader also runs `UserPrompt`, `AgentResponse`, `SessionEnd`, `ToolError`, and `Compaction` when those moments happen.
 
-This project is licensed under the Apache 2.0 License - see the [LICENSE](LICENSE) file for details.
+### Memory, tasks, and skills
+
+Memory files live in `~/.iroha/memory/` and `./.iroha/memory/` (YAML frontmatter, types `user`, `feedback`, `project`, `reference`). Matching entries are added to the system prompt. The model can call `memory_save`, `memory_list`, `memory_search`, `memory_update`, `memory_delete`, and `memory_dream`. `/memory` is not implemented.
+
+`todo` is a session checklist. After three rounds without an update, the prompt adds a reminder to refresh it.
+
+`task_create`, `task_update`, `task_list`, and `task_get` persist a task graph under `.tasks/`.
+
+`SKILL.md` files under `~/.iroha/skills/<name>/` and `<project>/.iroha/skills/<name>/` are copied into the system prompt on each turn. `skill.json` manifests are not loaded (`LoadSkills` is never called). `/skill` is not implemented.
+
+### Tools the model can call
+
+Every tool goes through the permission check above. Registered names:
+
+- Files and search: `file_read`, `file_write`, `file_edit`, `file_edit_batch`, `list_directory`, `search_grep`, `find_files`
+- Shell: `shell_run`, `background_run`, `check_background`
+- Plan and memory: `todo`, `memory_save`, `memory_list`, `memory_search`, `memory_update`, `memory_delete`, `memory_dream`, `task_create`, `task_update`, `task_list`, `task_get`
+- Web: `web_fetch` (HTTP/HTTPS, private addresses blocked), `web_search` (DuckDuckGo HTML, or SearXNG when `web_search.searxng_url` is set in `~/.iroha.json`)
+- Also registered, with no separate CLI screen: `schedule_create`, `schedule_list`, `schedule_delete`, `spawn_subagent`, `spawn_teammate`, `list_teammates`, `send_message`, `read_inbox`, `broadcast`, the `protocol_*` and `agent_*` tools, `worktree_create`, `worktree_list`, `worktree_status`, `worktree_enter`, `worktree_closeout`, `mcp_server_list`, `lsp_goto_definition`, `lsp_find_references`, `lsp_document_symbols`, `lsp_hover`, `lsp_diagnostics` (built-in server commands are `gopls`, `typescript-language-server`, `pyright-langserver`, and `rust-analyzer` when those binaries are on `PATH`; a non-empty `lsp_servers` list in `~/.iroha.json` is merged with those defaults), `agent_watch_ci`
+
+`shell_run` and `background_run` call `WrapSandboxCommand` when that switch is on (it defaults to on). macOS uses `sandbox-exec` when it is on `PATH`. Linux uses `bwrap` when it is on `PATH`. If the helper is missing, the command runs without that wrapper and a warning is logged. There is no sandbox flag. File tools also reject path traversal outside the workspace.
+
+### MCP plugins
+
+On startup the agent reads `<project>/.iroha/plugins.json`. If the file is missing, it writes a default document that lists a GitHub MCP server (`npx -y @modelcontextprotocol/server-github`) with an empty `GITHUB_PERSONAL_ACCESS_TOKEN`, then tries to start each server. A server that fails to start is skipped. `/mcp` prints the ones that connected. Dynamic tools from those servers are added to the tool list. New entries in `plugins.json` are picked up on the next process start.
+
+---
+
+## Not in this binary yet
+
+These names are unfinished or absent. `/help` and the slash menu still print some of them. Typing one replies `Unknown command`.
+
+- Headless, print-only, or non-TUI execution. Trailing arguments are a prompt inside the TUI.
+- A web UI, and a trace UI. Nothing in this repo exports OpenTelemetry or opens `localhost:4000`.
+- Homebrew.
+- An offline model.
+- Slash commands that are listed and not handled: `/hooks`, `/memory`, `/prompt`, `/sections`, `/task`, `/team`, `/worktree`, `/bg`, `/skill`, `/trace`, `/resume`, `/doctor`, and also `/mode` and `/todo`. The deny message mentions `/mode plan`. The command that sets plan mode is `/permission plan`.
+- Ctrl+Y and Ctrl+D. They are decoded from the terminal and then ignored.
+- Selecting AcceptEdits or Bypass from the mode screen.
+- Gemini in the setup wizard.
+- `skill.json` trigger types. Only `SKILL.md` text is injected.
+- A recorded TUI demo. `docs/media/tui-demo.gif` and `docs/media/tui-demo.webm` are reserved and not committed.
+
+---
+
+## Layout
+
+```
+cmd/iroha          flag parsing, config, TUI launch
+pkg/agent          runner, permissions, hooks, memory, tools
+pkg/llm            provider adapters (direct HTTP, Genkit for Claude and Gemini)
+pkg/tui            terminal UI
+pkg/config         ~/.iroha.json and the setup wizard
+```
+
+---
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+Apache 2.0. See [LICENSE](LICENSE).
