@@ -1,5 +1,7 @@
 # Iroha-Code: 项目深度分析、竞品对比与改进路线图
 
+> ⚠️ 本文为 2026-05-23 的历史分析，部分数据与描述已过时（如 Bubble Tea、文件数量、配置优先级）。当前能力以 README 为准。
+
 > 更新时间: 2026-05-23 (P0 级黄金演进大胜利后)
 > 分析范围: 全部源码 (~16,000 行) + 25 个测试文件 + 竞品调研
 
@@ -30,13 +32,13 @@
 | 测试覆盖率 | ~28% (覆盖 TUI, Git 桥接, 状态机词法分析等核心) |
 | 静态分析质量 | **golangci-lint 0 issues (零报错，零警告)** |
 | 支持提供商 | 7 个 (GLM, OpenAI, Claude, DeepSeek, Kimi, SiliconFlow, Gemini) |
-| 核心依赖 | Google ADK, Bubble Tea, Lipgloss, Glamour, Firebase Genkit |
+| 核心依赖 | Google ADK, Lipgloss, Glamour, Firebase Genkit（自绘 TUI） |
 
 ### 功能清单与最新落地状态
 
 | 功能模块 | 状态 | 文件/包 |
 |----------|------|------|
-| TUI 界面 (Bubble Tea) | 已实现 | `pkg/tui/` |
+| TUI 界面（自绘 TUI：lipgloss/glamour + 差分渲染） | 已实现 | `pkg/tui/` |
 | **Tab 键高保真补全** | **[已实现 P0]** 路径自动嗅探与循环补全 | `pkg/tui/input.go`, `model.go`, `view.go` |
 | **交互式 Diff 预览** | **[已实现 P0]** 视口折叠、按 [D] 一键滚动差异 | `pkg/agent/diff.go`, `tui/model.go`, `tui/view.go` |
 | **Aider 风格 Git 自动集成**| **[已实现 P0]** 阶段性 Done 自动 staged commit | `pkg/agent/git_helper.go`, `runner.go` |
@@ -69,7 +71,7 @@
 main.go (cmd/iroha/main.go)
   ├── 解析 CLI flags (provider, model, apikey, baseurl, api-format, etc.)
   ├── config.LoadConfig() → ~/.iroha.json
-  ├── 解析优先级链: CLI flag > config file > env var > provider default
+  ├── 解析优先级链: CLI flag > env var > config file > provider default
   ├── 无 API key → 启动配置向导
   ├── agent.NewCustomRunner()
   │     ├── 初始化 Genkit (仅 Gemini/Claude)
@@ -82,7 +84,7 @@ main.go (cmd/iroha/main.go)
   │     └── CronScheduler 启动
   ├── 解析会话 (--resume/--last/--session/--fork)
   ├── 解析权限模式 (--yes/--plan/--default)
-  └── tui.NewModel() → Bubble Tea Program
+  └── tui.RunApp() → 自绘 TUI（raw input + 差分渲染）
 ```
 
 ### 2.2 数据流

@@ -48,6 +48,12 @@
 go install github.com/Planckbaka/iroha-code/cmd/iroha@latest
 ```
 
+> **版本说明：** `@latest`、`install.sh`（`PATH` 里有 `go` 时）和 v0.1.0 压缩包安装的都是 **v0.1.0**。该版本没有 `--print`、`iroha marketplace`、会话内 `/model <name>`、`iroha version` 和 `iroha update`。这些能力在 `main`（`@main`）上，直到下一个版本（`v0.2.0`）发布。从 `main` 构建：
+>
+> ```bash
+> go install github.com/Planckbaka/iroha-code/cmd/iroha@main
+> ```
+
 `go install` 把 `iroha` 写到 `$(go env GOBIN)`；`GOBIN` 为空时写到 `$(go env GOPATH)/bin`。
 
 ### GitHub Release v0.1.0
@@ -156,7 +162,7 @@ iroha update --check
 iroha update
 ```
 
-`go install github.com/Planckbaka/iroha-code/cmd/iroha@latest` 安装的是模块最新提交，不是最新 Release 包。那个二进制显示 `dev`。`iroha update` 会把它换成 Release 二进制。`.goreleaser.yml` 没有 Windows 包。
+`go install github.com/Planckbaka/iroha-code/cmd/iroha@latest` 目前安装的是最新 tag v0.1.0。要使用本页描述的能力，请改用 `@main`。`.goreleaser.yml` 没有 Windows 包。
 
 ### 提供商
 
