@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -42,9 +43,53 @@ type SuiteReport struct {
 	Results    []Result `json:"results"`
 }
 
+// Report is the suite outcome used by formatting helpers.
+type Report = SuiteReport
+
 // JSON serializes the report with json.MarshalIndent.
 func (r SuiteReport) JSON() ([]byte, error) {
 	return json.MarshalIndent(r, "", "  ")
+}
+
+// FormatJSON serializes the report. A nil receiver returns a zero-value report
+// instead of panicking.
+func (r *Report) FormatJSON() ([]byte, error) {
+	if r == nil {
+		return SuiteReport{Results: []Result{}}.JSON()
+	}
+	return r.JSON()
+}
+
+// FormatMarkdown renders a compact Markdown summary of the report. A nil
+// receiver returns an empty string instead of panicking.
+func (r *Report) FormatMarkdown() string {
+	if r == nil {
+		return ""
+	}
+	var b strings.Builder
+	status := "PASS"
+	if !r.Passed {
+		status = "FAIL"
+	}
+	fmt.Fprintf(&b, "# Eval report\n\n")
+	fmt.Fprintf(&b, "- Status: %s\n", status)
+	fmt.Fprintf(&b, "- Total: %d\n", r.Total)
+	fmt.Fprintf(&b, "- Failures: %d\n", r.Failures)
+	fmt.Fprintf(&b, "- Duration: %dms\n\n", r.DurationMS)
+	if len(r.Results) == 0 {
+		return b.String()
+	}
+	b.WriteString("| ID | Name | Result | Duration | Error |\n")
+	b.WriteString("| --- | --- | --- | --- | --- |\n")
+	for _, res := range r.Results {
+		row := "PASS"
+		if !res.Passed {
+			row = "FAIL"
+		}
+		errText := strings.ReplaceAll(res.Error, "|", "\\|")
+		fmt.Fprintf(&b, "| %s | %s | %s | %dms | %s |\n", res.ID, res.Name, row, res.DurationMS, errText)
+	}
+	return b.String()
 }
 
 // Runner executes cases sequentially so process-wide state stays deterministic.
@@ -75,8 +120,11 @@ func (r *Runner) Run(ctx context.Context) SuiteReport {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	cases := r.Cases
-	if r == nil || len(cases) == 0 {
+	var cases []Case
+	if r != nil {
+		cases = r.Cases
+	}
+	if len(cases) == 0 {
 		cases = DefaultCases()
 	}
 
