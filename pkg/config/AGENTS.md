@@ -17,10 +17,11 @@ Configuration management: loading from `~/.iroha.json`, saving, provider default
 ### Working In This Directory
 - Config file path: `~/.iroha.json` (auto-migrates from legacy `~/.go-claude.json`)
 - 7 providers: `glm` (Zhipu), `openai`, `claude`, `deepseek`, `kimi`, `siliconflow`, `gemini`
-- Each provider has defaults: model name, base URL, env key name
+- Each provider has defaults: model name, base URL, env key name. Gemini uses `gemini-2.5-flash`, `https://generativelanguage.googleapis.com`, and `GEMINI_API_KEY`
 - API format support: `openai` and `anthropic` protocols per provider
 - Wizard masks API key display (shows first 4 + "...." + last 4 chars)
-- File permissions set to `0600` for security
+- File permissions set to `0600` for security on create and overwrite
+- `LookupEnvAPIKey` / `ResolveAPIKey` apply flag > env > config-file key precedence
 - `EstimateCost` uses model-specific pricing with 85/15 input/output ratio heuristic
 - Cost estimation supports models: glm-4-flash (free), glm-4-plus, gpt-4o, claude-3.5-sonnet, deepseek-chat, etc.
 

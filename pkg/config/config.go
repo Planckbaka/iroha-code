@@ -31,15 +31,69 @@ var ProviderDefaults = map[string]ProviderDefaultConfig{
 	"deepseek":    {Model: "deepseek-chat", BaseURL: "https://api.deepseek.com/v1", AnthropicBaseURL: "https://api.deepseek.com/anthropic", EnvKey: "DEEPSEEK_API_KEY"},
 	"kimi":        {Model: "kimi-k2.6", BaseURL: "https://api.moonshot.cn/v1", EnvKey: "MOONSHOT_API_KEY"},
 	"siliconflow": {Model: "deepseek-ai/DeepSeek-V3", BaseURL: "https://api.siliconflow.cn/v1", EnvKey: "SILICONFLOW_API_KEY"},
+	"gemini":      {Model: "gemini-2.5-flash", BaseURL: "https://generativelanguage.googleapis.com", EnvKey: "GEMINI_API_KEY"},
 }
+
+const configFileMode = 0o600
 
 // DefaultProviderConfig returns the ProviderDefaultConfig for a given provider,
 // falling back to GLM defaults if the provider is unknown.
 func DefaultProviderConfig(provider string) ProviderDefaultConfig {
-	if def, ok := ProviderDefaults[provider]; ok {
+	key := strings.ToLower(strings.TrimSpace(provider))
+	if def, ok := ProviderDefaults[key]; ok {
 		return def
 	}
 	return ProviderDefaults["glm"]
+}
+
+// LookupEnvAPIKey returns the API key from the provider's environment variable.
+// An unset or blank value returns an empty string.
+func LookupEnvAPIKey(provider string) string {
+	return strings.TrimSpace(os.Getenv(DefaultProviderConfig(provider).EnvKey))
+}
+
+// ResolveAPIKey returns the first non-empty API key using runtime precedence:
+// explicit flag, then the provider environment variable, then the config file.
+func ResolveAPIKey(explicit, provider, fileKey string) string {
+	if key := strings.TrimSpace(explicit); key != "" {
+		return key
+	}
+	if key := LookupEnvAPIKey(provider); key != "" {
+		return key
+	}
+	return fileKey
+}
+
+// inferProviderFromModel maps a model name to a provider for legacy configs
+// that omit the provider field.
+func inferProviderFromModel(model string) string {
+	switch {
+	case strings.HasPrefix(model, "glm"):
+		return "glm"
+	case strings.HasPrefix(model, "gpt") || strings.HasPrefix(model, "o1") || strings.HasPrefix(model, "o3"):
+		return "openai"
+	case strings.HasPrefix(model, "claude"):
+		return "claude"
+	case strings.HasPrefix(model, "siliconflow") || strings.Contains(model, "deepseek-ai/"):
+		return "siliconflow"
+	case strings.HasPrefix(model, "deepseek"):
+		return "deepseek"
+	case strings.HasPrefix(model, "kimi") || strings.HasPrefix(model, "moonshot"):
+		return "kimi"
+	case strings.HasPrefix(model, "gemini"):
+		return "gemini"
+	default:
+		return ""
+	}
+}
+
+func writeConfigFile(path string, data []byte) error {
+	if err := os.WriteFile(path, data, configFileMode); err != nil {
+		return err
+	}
+	// WriteFile keeps the existing mode when the file already exists, so
+	// always tighten permissions after a successful write.
+	return os.Chmod(path, configFileMode)
 }
 
 // LSPServerConfig defines a language server for a specific language.
@@ -89,7 +143,7 @@ func LoadConfig() (*Config, error) {
 			oldPath := filepath.Join(home, ".go-claude.json")
 			if oldData, oldErr := os.ReadFile(oldPath); oldErr == nil {
 				fmt.Printf("  Detected legacy config file %s, auto-migrating to %s...\n", oldPath, path)
-				if writeErr := os.WriteFile(path, oldData, 0600); writeErr == nil {
+				if writeErr := writeConfigFile(path, oldData); writeErr == nil {
 					data = oldData
 					err = nil
 					_ = os.Rename(oldPath, oldPath+".bak")
@@ -110,21 +164,9 @@ func LoadConfig() (*Config, error) {
 
 	// Auto-detect provider from model name for backward compatibility
 	if cfg.Provider == "" {
-		if strings.HasPrefix(cfg.Model, "glm") {
-			cfg.Provider = "glm"
-		} else if strings.HasPrefix(cfg.Model, "gpt") || strings.HasPrefix(cfg.Model, "o1") || strings.HasPrefix(cfg.Model, "o3") {
-			cfg.Provider = "openai"
-		} else if strings.HasPrefix(cfg.Model, "claude") {
-			cfg.Provider = "claude"
-		} else if strings.HasPrefix(cfg.Model, "siliconflow") || strings.Contains(cfg.Model, "deepseek-ai/") {
-			cfg.Provider = "siliconflow"
-		} else if strings.HasPrefix(cfg.Model, "deepseek") {
-			cfg.Provider = "deepseek"
-		} else if strings.HasPrefix(cfg.Model, "kimi") || strings.HasPrefix(cfg.Model, "moonshot") {
-			cfg.Provider = "kimi"
-		}
+		cfg.Provider = inferProviderFromModel(cfg.Model)
 		if cfg.Provider != "" {
-			fmt.Printf("  Inferred provider='%s' from model name '%s'. Use --provider flag to override.\n", cfg.Model, cfg.Provider)
+			fmt.Printf("  Inferred provider='%s' from model name '%s'. Use --provider flag to override.\n", cfg.Provider, cfg.Model)
 		}
 	}
 
@@ -133,6 +175,9 @@ func LoadConfig() (*Config, error) {
 
 // SaveConfig persists the configurations to ~/.iroha.json
 func SaveConfig(cfg *Config) error {
+	if cfg == nil {
+		return errors.New("config is nil")
+	}
 	path, err := GetConfigPath()
 	if err != nil {
 		return err
@@ -145,7 +190,7 @@ func SaveConfig(cfg *Config) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0600)
+	return writeConfigFile(path, data)
 }
 
 // RunConfigWizard triggers an interactive step-by-step configuration terminal wizard
@@ -171,8 +216,9 @@ func RunConfigWizard() (*Config, error) {
 	fmt.Println("     [d] deepseek    - DeepSeek Official API")
 	fmt.Println("     [k] kimi        - Moonshot Kimi Official API")
 	fmt.Println("     [f] siliconflow - SiliconFlow API (fast deployment of DeepSeek V3/R1)")
+	fmt.Println("     [e] gemini      - Google Gemini Official API")
 	fmt.Printf("     Current selection: \x1b[33m%s\x1b[0m\n", existing.Provider)
-	fmt.Print("     Select provider (g/o/c/d/k/f) [Enter to skip]: ")
+	fmt.Print("     Select provider (g/o/c/d/k/f/e) [Enter to skip]: ")
 	providerInput, _ := reader.ReadString('\n')
 	providerInput = strings.TrimSpace(strings.ToLower(providerInput))
 
@@ -189,6 +235,8 @@ func RunConfigWizard() (*Config, error) {
 		provider = "kimi"
 	} else if providerInput == "f" || providerInput == "siliconflow" {
 		provider = "siliconflow"
+	} else if providerInput == "e" || providerInput == "gemini" {
+		provider = "gemini"
 	}
 
 	// 2. Determine default model and base URL based on provider

@@ -26,6 +26,7 @@ func TestDefaultProviderConfig(t *testing.T) {
 		{"deepseek", "deepseek-chat", "https://api.deepseek.com/v1", "DEEPSEEK_API_KEY"},
 		{"kimi", "kimi-k2.6", "https://api.moonshot.cn/v1", "MOONSHOT_API_KEY"},
 		{"siliconflow", "deepseek-ai/DeepSeek-V3", "https://api.siliconflow.cn/v1", "SILICONFLOW_API_KEY"},
+		{"gemini", "gemini-2.5-flash", "https://generativelanguage.googleapis.com", "GEMINI_API_KEY"},
 		{"unknown", "glm-4", "https://open.bigmodel.cn/api/paas/v4", "ZHIPU_API_KEY"}, // fallback
 	}
 
@@ -57,31 +58,14 @@ func TestProviderAutoDetection(t *testing.T) {
 		{"moonshot-v1-8k", "kimi"},
 		{"siliconflow-something", "siliconflow"},
 		{"deepseek-ai/DeepSeek-V3", "siliconflow"},
+		{"gemini-2.5-flash", "gemini"},
+		{"gemini-pro", "gemini"},
 	}
 
 	for _, tt := range tests {
-		// Mock the logic used in LoadConfig
-		cfg := Config{
-			Model: tt.model,
-		}
-		if cfg.Provider == "" {
-			if strings.HasPrefix(cfg.Model, "glm") {
-				cfg.Provider = "glm"
-			} else if strings.HasPrefix(cfg.Model, "gpt") || strings.HasPrefix(cfg.Model, "o1") || strings.HasPrefix(cfg.Model, "o3") {
-				cfg.Provider = "openai"
-			} else if strings.HasPrefix(cfg.Model, "claude") {
-				cfg.Provider = "claude"
-			} else if strings.HasPrefix(cfg.Model, "siliconflow") || strings.Contains(cfg.Model, "deepseek-ai/") {
-				cfg.Provider = "siliconflow"
-			} else if strings.HasPrefix(cfg.Model, "deepseek") {
-				cfg.Provider = "deepseek"
-			} else if strings.HasPrefix(cfg.Model, "kimi") || strings.HasPrefix(cfg.Model, "moonshot") {
-				cfg.Provider = "kimi"
-			}
-		}
-
-		if cfg.Provider != tt.expectedProvider {
-			t.Errorf("Model %s: expected provider %s, got %s", tt.model, tt.expectedProvider, cfg.Provider)
+		got := inferProviderFromModel(tt.model)
+		if got != tt.expectedProvider {
+			t.Errorf("Model %s: expected provider %s, got %s", tt.model, tt.expectedProvider, got)
 		}
 	}
 }
@@ -542,6 +526,23 @@ func TestLoadConfig(t *testing.T) {
 			t.Errorf("expected empty provider for empty model, got %q", cfg.Provider)
 		}
 	})
+
+	t.Run("ProviderAutoDetection_Gemini", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		helperSetHome(t, tmpDir)
+
+		cfgData := Config{Model: "gemini-2.5-flash", APIKey: "test"}
+		data, _ := json.MarshalIndent(cfgData, "", "  ")
+		os.WriteFile(filepath.Join(tmpDir, ".iroha.json"), data, 0600)
+
+		cfg, err := LoadConfig()
+		if err != nil {
+			t.Fatalf("LoadConfig returned error: %v", err)
+		}
+		if cfg.Provider != "gemini" {
+			t.Errorf("expected auto-detected provider 'gemini', got %q", cfg.Provider)
+		}
+	})
 }
 
 // TestSaveConfig exercises SaveConfig and verifies round-trip, permissions,
@@ -825,7 +826,7 @@ func TestModelPricingMapCompleteness(t *testing.T) {
 // TestProviderDefaultsCompleteness verifies ProviderDefaults has the expected
 // number of provider entries.
 func TestProviderDefaultsCompleteness(t *testing.T) {
-	expectedProviders := []string{"glm", "openai", "claude", "deepseek", "kimi", "siliconflow"}
+	expectedProviders := []string{"glm", "openai", "claude", "deepseek", "kimi", "siliconflow", "gemini"}
 	if len(ProviderDefaults) != len(expectedProviders) {
 		t.Errorf("expected ProviderDefaults to have %d entries, got %d", len(expectedProviders), len(ProviderDefaults))
 	}
@@ -971,6 +972,7 @@ func TestDefaultProviderConfig_AnthropicBaseURL(t *testing.T) {
 		{"claude", false, ""},
 		{"kimi", false, ""},
 		{"siliconflow", false, ""},
+		{"gemini", false, ""},
 		{"unknown", true, "https://open.bigmodel.cn/api/anthropic"}, // falls back to glm
 	}
 
