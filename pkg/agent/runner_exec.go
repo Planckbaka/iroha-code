@@ -46,15 +46,16 @@ func (cr *CustomRunner) Execute(ctx context.Context, userID, sessionID, prompt s
 		"prompt":     prompt,
 	})
 
-	// Reset the cancel channel for this execution turn
-	cr.deps.Bridge.Reset()
+	// Reset the cancel channel for this execution turn and bind cancellation
+	// to this generation so a late ctx.Done watcher cannot abort the next run.
+	cancelGen := cr.deps.Bridge.resetAndGeneration()
 	go func() {
 		<-ctx.Done()
 		if runTerminal.Load() {
 			return
 		}
 		emitRunEvent("run.cancel_requested", map[string]any{"reason": ctx.Err().Error()})
-		cr.deps.Bridge.Cancel()
+		cr.deps.Bridge.CancelFor(cancelGen)
 	}()
 
 	go func() {

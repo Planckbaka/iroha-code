@@ -103,3 +103,68 @@ func TestRunnerBridgeCancelAfterResetAndCancel(t *testing.T) {
 		}
 	}
 }
+
+func TestBridgeStaleCancelDoesNotCloseNextGeneration(t *testing.T) {
+	b := newTestBridge()
+
+	b.Reset()
+	staleGen := b.Generation()
+	b.CancelFor(staleGen)
+	select {
+	case <-b.CancelChanRead():
+	default:
+		t.Fatal("CancelFor should close the generation it was bound to")
+	}
+
+	b.Reset()
+	nextCh := b.CancelChanRead()
+	if b.Generation() == staleGen {
+		t.Fatal("Reset should advance the cancel generation")
+	}
+
+	b.CancelFor(staleGen)
+	select {
+	case <-nextCh:
+		t.Fatal("stale CancelFor from generation N closed generation N+1 CancelChan")
+	default:
+	}
+
+	b.Cancel()
+	select {
+	case <-nextCh:
+	case <-time.After(time.Second):
+		t.Fatal("Cancel should still close the current generation")
+	}
+}
+
+func TestBridgeCancelAndResetConcurrent(t *testing.T) {
+	b := newTestBridge()
+	const n = 128
+	var wg sync.WaitGroup
+	wg.Add(n * 2)
+	for i := 0; i < n; i++ {
+		go func() {
+			defer wg.Done()
+			b.Cancel()
+		}()
+		go func() {
+			defer wg.Done()
+			b.Reset()
+		}()
+	}
+	wg.Wait()
+
+	// The bridge must remain usable after overlapping Cancel and Reset.
+	b.Reset()
+	select {
+	case <-b.CancelChanRead():
+		t.Fatal("CancelChan should be open after a final Reset")
+	default:
+	}
+	b.Cancel()
+	select {
+	case <-b.CancelChanRead():
+	case <-time.After(time.Second):
+		t.Fatal("CancelChan should close after Cancel following concurrent Reset")
+	}
+}
