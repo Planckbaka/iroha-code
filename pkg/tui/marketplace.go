@@ -12,10 +12,15 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Planckbaka/iroha-code/pkg/marketplace"
+
+	xansi "github.com/charmbracelet/x/ansi"
 )
 
 const marketplaceInspectTimeout = 20 * time.Second
@@ -37,9 +42,9 @@ func (a *App) runMarketplaceSlash(sub []string) string {
 func runMarketplaceCaptured(sub []string) string {
 	var buf bytes.Buffer
 	if code := marketplace.Run(sub, &buf, &buf); code != 0 {
-		return StyleToolError.Render(strings.TrimRight(buf.String(), "\n"))
+		return StyleToolError.Render(sanitizeTUIMarketplaceText(strings.TrimRight(buf.String(), "\n")))
 	}
-	replyLog := strings.TrimRight(buf.String(), "\n")
+	replyLog := sanitizeTUIMarketplaceText(strings.TrimRight(buf.String(), "\n"))
 	if replyLog == "" {
 		return "(no marketplace entries)"
 	}
@@ -49,16 +54,18 @@ func runMarketplaceCaptured(sub []string) string {
 func runTUIMarketplaceInstall(args []string) string {
 	parsed := parseTUIMarketplaceInstall(args)
 	if parsed.passthrough {
+		// Usage errors and unknown non-yes flags fail in marketplace.Run
+		// before confirmation, so they cannot block on os.Stdin.
 		return runMarketplaceCaptured(append([]string{"install"}, args...))
 	}
 
 	if !parsed.yes {
 		disclosure, blocked, errText := inspectTUIPluginInstall(parsed)
 		if errText != "" {
-			return StyleToolError.Render(errText)
+			return StyleToolError.Render(sanitizeTUIMarketplaceText(errText))
 		}
 		if blocked {
-			return StyleToolError.Render(strings.TrimRight(disclosure, "\n"))
+			return StyleToolError.Render(sanitizeTUIMarketplaceText(strings.TrimRight(disclosure, "\n")))
 		}
 	}
 
@@ -82,10 +89,8 @@ func parseTUIMarketplaceInstall(args []string) tuiInstallArgs {
 		case a == "--":
 			positional = append(positional, args[i+1:]...)
 			i = len(args)
-		case a == "-y" || a == "--yes" || a == "-y=true" || a == "--yes=true":
-			out.yes = true
-		case a == "-y=false" || a == "--yes=false":
-			out.yes = false
+		case isTUIYesFlag(a):
+			out.yes = parseTUIYesFlag(a)
 		case a == "--scope" || a == "-scope":
 			if i+1 >= len(args) {
 				out.passthrough = true
@@ -123,18 +128,55 @@ func parseTUIMarketplaceInstall(args []string) tuiInstallArgs {
 	return out
 }
 
+func isTUIYesFlag(arg string) bool {
+	name, ok := tuiFlagName(arg)
+	return ok && (name == "y" || name == "yes")
+}
+
+func parseTUIYesFlag(arg string) bool {
+	_, value, hasValue, ok := tuiFlagValue(arg)
+	if !ok || !hasValue {
+		return ok
+	}
+	parsed, err := strconv.ParseBool(value)
+	if err != nil {
+		return false
+	}
+	return parsed
+}
+
+func tuiFlagName(arg string) (string, bool) {
+	name, _, _, ok := tuiFlagValue(arg)
+	return name, ok
+}
+
+func tuiFlagValue(arg string) (name, value string, hasValue, ok bool) {
+	if arg == "-" || arg == "--" || !strings.HasPrefix(arg, "-") {
+		return "", "", false, false
+	}
+	trimmed := strings.TrimLeft(arg, "-")
+	if trimmed == "" {
+		return "", "", false, false
+	}
+	if i := strings.IndexByte(trimmed, '='); i >= 0 {
+		name = trimmed[:i]
+		return name, trimmed[i+1:], true, name != ""
+	}
+	return trimmed, "", false, true
+}
+
 // inspectTUIPluginInstall reports whether a TUI install must stop for
 // confirmation. Skills and plugins without executable capabilities are not
-// blocked. Lookup errors that marketplace.Run would also hit before prompting
-// are left for Run to report.
+// blocked. Lookup failures fail closed so the TUI never falls through to
+// marketplace.Run, which can prompt on os.Stdin.
 func inspectTUIPluginInstall(parsed tuiInstallArgs) (disclosure string, blocked bool, errText string) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", false, ""
+		return "", true, tuiMarketplacePrecheckError(parsed, err)
 	}
 	loc, err := marketplace.ResolveRegistry(parsed.registry, home)
 	if err != nil {
-		return "", false, ""
+		return "", true, tuiMarketplacePrecheckError(parsed, err)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), marketplaceInspectTimeout)
@@ -142,11 +184,11 @@ func inspectTUIPluginInstall(parsed tuiInstallArgs) (disclosure string, blocked 
 
 	reg, err := marketplace.Open(ctx, marketplace.Source{Location: loc})
 	if err != nil {
-		return "", false, ""
+		return "", true, tuiMarketplacePrecheckError(parsed, err)
 	}
 	entry, err := reg.Find(parsed.id)
 	if err != nil {
-		return "", false, ""
+		return "", true, tuiMarketplacePrecheckError(parsed, err)
 	}
 	if entry.Kind != marketplace.KindPlugin {
 		return "", false, ""
@@ -164,6 +206,11 @@ func inspectTUIPluginInstall(parsed tuiInstallArgs) (disclosure string, blocked 
 		return "", false, ""
 	}
 	return tuiMarketplaceConfirmMessage(parsed, marketplace.FormatCapabilitySummary(summary), ""), true, ""
+}
+
+func tuiMarketplacePrecheckError(parsed tuiInstallArgs, err error) string {
+	return fmt.Sprintf("marketplace install precheck failed for %s: %v\nInstall was not started, so the TUI did not prompt on stdin.\nRe-run /marketplace install %s --yes after reviewing the plugin, or use iroha marketplace install %s from the CLI.",
+		parsed.id, err, parsed.id, parsed.id)
 }
 
 func tuiMarketplaceConfirmMessage(parsed tuiInstallArgs, disclosure, problem string) string {
@@ -305,7 +352,7 @@ func httpGetTUI(ctx context.Context, rawURL string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("fetch %s: HTTP %d", rawURL, resp.StatusCode)
 	}
@@ -324,7 +371,7 @@ func readLimitedTUIFile(name string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
 		return nil, err
@@ -374,4 +421,33 @@ func withinTUIDir(base, target string) error {
 		return fmt.Errorf("file %s is outside the registry origin", target)
 	}
 	return nil
+}
+
+// sanitizeTUIMarketplaceText strips ANSI escapes and C0/C1 control characters
+// from marketplace output before it is styled or stored in the TUI buffer.
+func sanitizeTUIMarketplaceText(s string) string {
+	if s == "" {
+		return s
+	}
+	plain := xansi.Strip(s)
+	var b strings.Builder
+	b.Grow(len(plain))
+	for i := 0; i < len(plain); {
+		r, size := utf8.DecodeRuneInString(plain[i:])
+		if r == utf8.RuneError && size == 1 {
+			fmt.Fprintf(&b, `\x%02x`, plain[i])
+			i++
+			continue
+		}
+		i += size
+		if r == '\n' || r == '\t' {
+			b.WriteRune(r)
+			continue
+		}
+		if r == 0x1b || r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) || unicode.IsControl(r) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }

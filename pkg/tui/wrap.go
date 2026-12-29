@@ -63,12 +63,13 @@ func wrapIndentedLine(line string, width int) []string {
 		col     int
 		wrapped bool
 	)
-	flush := func() {
+	flush := func(nextWidth int) {
 		out = append(out, cur.String())
 		cur.Reset()
 		col = 0
 		wrapped = true
-		if indent != "" {
+		// Keep continuation indent only when the next rune still fits.
+		if indent != "" && indentWidth+nextWidth <= width {
 			cur.WriteString(indent)
 			col = indentWidth
 		}
@@ -90,7 +91,7 @@ func wrapIndentedLine(line string, width int) []string {
 			rw = 0
 		}
 		if col+rw > width && col > 0 {
-			flush()
+			flush(rw)
 			// Drop a single wrap-point space so continuation indent stays aligned.
 			if r == ' ' {
 				i += size

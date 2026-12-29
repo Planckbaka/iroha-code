@@ -103,6 +103,19 @@ func TestDoctorSlashWrapsReportToAppWidth(t *testing.T) {
 	}
 }
 
+func TestWrapIndentedOmitsIndentWhenCJKWouldOverflow(t *testing.T) {
+	wrapped := WrapIndented("    日本語日本語日本語", 5)
+	lines := strings.Split(wrapped, "\n")
+	if len(lines) < 2 {
+		t.Fatalf("expected wrap at width 5, got %q", wrapped)
+	}
+	for i, line := range lines {
+		if w := xansi.StringWidth(line); w > 5 {
+			t.Fatalf("line %d width %d > 5: %q", i, w, line)
+		}
+	}
+}
+
 func TestWrapIndentedPreservesANSIAndWideRunes(t *testing.T) {
 	styled := "\x1b[32m    path: /tmp/日本語ファイル名/very/long/segment/for/wrapping\x1b[0m"
 	wrapped := WrapIndented(styled, 24)

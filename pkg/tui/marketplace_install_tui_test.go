@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -115,6 +116,113 @@ func TestMarketplaceSlashInstallQuietPluginWithoutYes(t *testing.T) {
 	}
 }
 
+func TestMarketplaceSlashInstallFalsyYesFlagsFailClosed(t *testing.T) {
+	flags := []string{"-yes=false", "--yes=0", "--yes=f", "-y=FALSE"}
+	for _, flag := range flags {
+		t.Run(flag, func(t *testing.T) {
+			_, pluginDir := setupTUIExecPlugin(t)
+			app := NewApp(nil, "marketplace-session", false, "")
+			app.state = statePrompt
+
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				app.handleRawSlashCommand("/marketplace install exec-plugin " + flag)
+			}()
+			select {
+			case <-done:
+			case <-time.After(3 * time.Second):
+				t.Fatalf("/marketplace install %s blocked on stdin", flag)
+			}
+			if _, err := os.Stat(pluginDir); !os.IsNotExist(err) {
+				t.Fatalf("plugin installed with falsy yes flag %s: %v", flag, err)
+			}
+			rendered := strings.Join(app.history.Render(120, 10000), "\n")
+			if !strings.Contains(rendered, "/marketplace install exec-plugin --yes") {
+				t.Fatalf("falsy yes flag %s missing TUI guidance:\n%s", flag, rendered)
+			}
+		})
+	}
+}
+
+func TestMarketplaceSlashInstallPrecheckFailureFailsClosed(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("IROHA_MARKETPLACE_REGISTRY", filepath.Join(t.TempDir(), "missing-registry.json"))
+
+	app := NewApp(nil, "marketplace-session", false, "")
+	app.state = statePrompt
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		app.handleRawSlashCommand("/marketplace install missing-plugin")
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("precheck failure blocked on stdin")
+	}
+
+	rendered := strings.Join(app.history.Render(160, 10000), "\n")
+	if !strings.Contains(rendered, "marketplace install precheck failed") {
+		t.Fatalf("expected fail-closed precheck error, got:\n%s", rendered)
+	}
+	if strings.Contains(rendered, "installed plugin") {
+		t.Fatalf("precheck failure installed a plugin:\n%s", rendered)
+	}
+}
+
+func TestMarketplaceSlashSanitizesCapturedOutput(t *testing.T) {
+	regDir := t.TempDir()
+	home := t.TempDir()
+	writeTUINamedSkillRegistry(t, regDir, "hello-skill", "Hello\x1b[31mSkill\x07")
+	t.Setenv("HOME", home)
+	t.Setenv("IROHA_MARKETPLACE_REGISTRY", filepath.Join(regDir, "registry.json"))
+
+	app := NewApp(nil, "marketplace-session", false, "")
+	app.state = statePrompt
+	if app.handleRawSlashCommand("/marketplace list") {
+		t.Fatal("list should not exit")
+	}
+	if app.history.Len() < 2 {
+		t.Fatal("expected marketplace list output in history")
+	}
+	got := app.history.entries[app.history.Len()-1].Content
+	if strings.Contains(got, "\x1b") || strings.Contains(got, "\x07") {
+		t.Fatalf("raw control characters leaked into TUI history:\n%q", got)
+	}
+	if !strings.Contains(got, "Hello") || !strings.Contains(got, "Skill") {
+		t.Fatalf("sanitized list output lost the entry name:\n%s", got)
+	}
+}
+
+func TestSanitizeTUIMarketplaceTextStripsControls(t *testing.T) {
+	in := "ok\x1b[31mred\x1b[0m\x07\u009bmore\nnext\tcol"
+	got := sanitizeTUIMarketplaceText(in)
+	if strings.Contains(got, "\x1b") || strings.Contains(got, "\x07") || strings.ContainsRune(got, 0x9b) {
+		t.Fatalf("sanitize left control chars: %q", got)
+	}
+	if !strings.Contains(got, "ok") || !strings.Contains(got, "red") || !strings.Contains(got, "next\tcol") {
+		t.Fatalf("sanitize dropped printable text: %q", got)
+	}
+}
+
+func TestParseTUIYesFlagBoolValues(t *testing.T) {
+	truthy := []string{"-y", "--yes", "-yes", "--y", "--yes=true", "-y=1", "--yes=T"}
+	falsy := []string{"-yes=false", "--yes=0", "--yes=f", "-y=FALSE", "--yes=maybe"}
+	for _, flag := range truthy {
+		if !isTUIYesFlag(flag) || !parseTUIYesFlag(flag) {
+			t.Fatalf("%s should parse as yes=true", flag)
+		}
+	}
+	for _, flag := range falsy {
+		if !isTUIYesFlag(flag) || parseTUIYesFlag(flag) {
+			t.Fatalf("%s should parse as yes=false", flag)
+		}
+	}
+}
+
 func TestMarketplaceSlashInstallExecutableUnderPTY(t *testing.T) {
 	if os.Getenv("IROHA_MARKETPLACE_TUI_PTY") == "1" {
 		if !term.IsTerminal(int(os.Stdin.Fd())) {
@@ -197,6 +305,36 @@ func writeTUIExecPluginRegistry(t *testing.T, dir string) {
 		}]
 	}`)
 	if err := os.WriteFile(filepath.Join(dir, "registry.json"), reg, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeTUINamedSkillRegistry(t *testing.T, dir, id, name string) {
+	t.Helper()
+	skillDir := filepath.Join(dir, "entries", id)
+	if err := os.MkdirAll(skillDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	skillJSON := []byte("{\n  \"id\": \"" + id + "\",\n  \"name\": \"Hello Skill\",\n  \"instructions_file\": \"SKILL.md\",\n  \"type\": \"user_invoked\"\n}\n")
+	if err := os.WriteFile(filepath.Join(skillDir, "skill.json"), skillJSON, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("Say hello.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reg := map[string]any{
+		"schema_version": 1,
+		"entries": []map[string]any{{
+			"id": id, "kind": "skill", "name": name, "version": "1.2.3",
+			"description": "Greets the workspace",
+			"files":       []map[string]string{{"path": "skill.json"}, {"path": "SKILL.md"}},
+		}},
+	}
+	data, err := json.Marshal(reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "registry.json"), data, 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
