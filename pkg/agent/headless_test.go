@@ -2,12 +2,15 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -85,6 +88,93 @@ func toolEvent(name string) *session.Event {
 		},
 	}
 	return ev
+}
+
+func completeTurnEvent(text string) *session.Event {
+	ev := session.NewEventWithContext(context.Background(), "inv")
+	ev.LLMResponse = model.LLMResponse{
+		Content: &genai.Content{
+			Role:  "model",
+			Parts: []*genai.Part{{Text: text}},
+		},
+		Partial:      false,
+		TurnComplete: true,
+	}
+	return ev
+}
+
+// budgetHeadlessRunner is a deterministic fake used by budget and concurrency tests.
+type budgetHeadlessRunner struct {
+	model  string
+	tokens int
+	block  bool
+	turns  int
+
+	mu          sync.Mutex
+	sawDeadline bool
+	gotCancel   bool
+}
+
+func (f *budgetHeadlessRunner) Execute(ctx context.Context, userID, sessionID, prompt string, onEvent func(*session.Event), onError func(error), onDone func()) {
+	if _, ok := ctx.Deadline(); ok {
+		f.mu.Lock()
+		f.sawDeadline = true
+		f.mu.Unlock()
+	}
+	if f.block {
+		<-ctx.Done()
+		f.mu.Lock()
+		f.gotCancel = true
+		f.mu.Unlock()
+		onError(ctx.Err())
+		return
+	}
+	n := f.turns
+	if n <= 0 {
+		n = 1
+	}
+	for i := 0; i < n; i++ {
+		if err := ctx.Err(); err != nil {
+			f.mu.Lock()
+			f.gotCancel = true
+			f.mu.Unlock()
+			onError(err)
+			return
+		}
+		onEvent(completeTurnEvent(fmt.Sprintf("turn-%d", i+1)))
+	}
+	onDone()
+}
+
+func (f *budgetHeadlessRunner) ModelName() string  { return f.model }
+func (f *budgetHeadlessRunner) GetTokenUsage() int { return f.tokens }
+
+func (f *budgetHeadlessRunner) deadlineSeen() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.sawDeadline
+}
+
+func decodeHeadlessJSON(t *testing.T, res HeadlessResult) map[string]any {
+	t.Helper()
+	raw, err := json.Marshal(res)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	return got
+}
+
+func requireJSONKeys(t *testing.T, got map[string]any, keys ...string) {
+	t.Helper()
+	for _, key := range keys {
+		if _, ok := got[key]; !ok {
+			t.Errorf("missing json key %q in %#v", key, got)
+		}
+	}
 }
 
 func TestRunHeadlessTextAfterLastTool(t *testing.T) {
@@ -305,5 +395,214 @@ func TestRunHeadlessMockProviderResume(t *testing.T) {
 	}
 	if !strings.Contains(string(data), `"user_id": "`+DefaultUserID+`"`) {
 		t.Fatalf("saved session should use the TUI user id %s", DefaultUserID)
+	}
+}
+
+func TestHeadlessTimeoutEnforced(t *testing.T) {
+	runner := &budgetHeadlessRunner{model: "test", block: true}
+	res, err := RunHeadless(context.Background(), runner, HeadlessRequest{
+		Prompt:    "hang",
+		SessionID: "sess-timeout",
+		Timeout:   40 * time.Millisecond,
+	})
+	if err == nil {
+		t.Fatal("expected timeout error")
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v, want deadline exceeded", err)
+	}
+	if !runner.deadlineSeen() {
+		t.Fatal("Timeout > 0 should wrap the runner context with a deadline")
+	}
+	if res.Status != "timeout" {
+		t.Errorf("status = %q, want timeout", res.Status)
+	}
+	if !res.IsError || res.Error == "" {
+		t.Errorf("timeout result = %+v", res)
+	}
+	if res.DurationMS < 0 {
+		t.Errorf("duration_ms = %d", res.DurationMS)
+	}
+}
+
+func TestHeadlessZeroTimeoutKeepsCallerContext(t *testing.T) {
+	runner := &budgetHeadlessRunner{model: "test", turns: 1}
+	res, err := RunHeadless(context.Background(), runner, HeadlessRequest{
+		Prompt:    "hi",
+		SessionID: "sess-zero-timeout",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runner.deadlineSeen() {
+		t.Fatal("zero Timeout should not install a deadline")
+	}
+	if res.Status != "ok" {
+		t.Errorf("status = %q, want ok", res.Status)
+	}
+}
+
+func TestHeadlessMaxTurnsEnforced(t *testing.T) {
+	runner := &budgetHeadlessRunner{model: "test", turns: 4}
+	res, err := RunHeadless(context.Background(), runner, HeadlessRequest{
+		Prompt:    "loop",
+		SessionID: "sess-turns",
+		MaxTurns:  2,
+	})
+	if err == nil {
+		t.Fatal("expected max turns error")
+	}
+	if !strings.Contains(err.Error(), "max turns exceeded") {
+		t.Fatalf("error = %v", err)
+	}
+	if res.Status != "error" {
+		t.Errorf("status = %q, want error", res.Status)
+	}
+	if !res.IsError || !strings.Contains(res.Error, "max turns exceeded") {
+		t.Errorf("max turns result = %+v", res)
+	}
+	if !strings.Contains(res.Result, "turn-1") || !strings.Contains(res.Result, "turn-2") {
+		t.Errorf("partial result = %q", res.Result)
+	}
+}
+
+func TestHeadlessMaxTurnsAllowsExactBudget(t *testing.T) {
+	runner := &budgetHeadlessRunner{model: "test", turns: 2}
+	res, err := RunHeadless(context.Background(), runner, HeadlessRequest{
+		Prompt:    "ok",
+		SessionID: "sess-turns-ok",
+		MaxTurns:  2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != "ok" || res.IsError {
+		t.Errorf("result = %+v", res)
+	}
+	if res.Result != "turn-1turn-2" {
+		t.Errorf("result = %q", res.Result)
+	}
+}
+
+func TestHeadlessJSONEnvelopeSuccess(t *testing.T) {
+	runner := &budgetHeadlessRunner{model: "gpt-4o-mini", tokens: 12, turns: 1}
+	res, err := RunHeadless(context.Background(), runner, HeadlessRequest{
+		Prompt:    "hi",
+		SessionID: "sess-json-ok",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := decodeHeadlessJSON(t, res)
+	requireJSONKeys(t, got, "type", "session_id", "model", "permission_mode", "result", "is_error", "tokens", "cost_usd", "status", "duration_ms")
+	if got["status"] != "ok" {
+		t.Errorf("status = %#v", got["status"])
+	}
+	if got["is_error"] != false {
+		t.Errorf("is_error = %#v", got["is_error"])
+	}
+	if _, ok := got["error"]; ok {
+		t.Errorf("success json should omit error: %#v", got)
+	}
+	if _, ok := got["duration_ms"].(float64); !ok {
+		t.Errorf("duration_ms = %#v", got["duration_ms"])
+	}
+	if res.DurationMS < 0 {
+		t.Errorf("duration_ms = %d", res.DurationMS)
+	}
+}
+
+func TestHeadlessJSONEnvelopeError(t *testing.T) {
+	runner := &fakeHeadlessRunner{
+		model:  "test",
+		events: []*session.Event{textEvent("partial")},
+		err:    fmt.Errorf("model unavailable"),
+	}
+	res, err := RunHeadless(context.Background(), runner, HeadlessRequest{
+		Prompt:    "hi",
+		SessionID: "sess-json-err",
+	})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	got := decodeHeadlessJSON(t, res)
+	requireJSONKeys(t, got, "type", "session_id", "model", "permission_mode", "result", "is_error", "tokens", "cost_usd", "status", "duration_ms", "error")
+	if got["status"] != "error" {
+		t.Errorf("status = %#v", got["status"])
+	}
+	if got["is_error"] != true {
+		t.Errorf("is_error = %#v", got["is_error"])
+	}
+	if got["error"] != "model unavailable" {
+		t.Errorf("error = %#v", got["error"])
+	}
+}
+
+func TestHeadlessJSONEnvelopeTimeout(t *testing.T) {
+	runner := &budgetHeadlessRunner{model: "test", block: true}
+	res, err := RunHeadless(context.Background(), runner, HeadlessRequest{
+		Prompt:  "hang",
+		Timeout: 30 * time.Millisecond,
+	})
+	if err == nil {
+		t.Fatal("expected timeout")
+	}
+	got := decodeHeadlessJSON(t, res)
+	requireJSONKeys(t, got, "status", "duration_ms", "error", "is_error")
+	if got["status"] != "timeout" {
+		t.Errorf("status = %#v", got["status"])
+	}
+	if got["is_error"] != true {
+		t.Errorf("is_error = %#v", got["is_error"])
+	}
+}
+
+func TestHeadlessConcurrentSafety(t *testing.T) {
+	const n = 12
+	var wg sync.WaitGroup
+	errCh := make(chan error, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			switch i % 3 {
+			case 0:
+				runner := &budgetHeadlessRunner{model: "test", turns: 1}
+				res, err := RunHeadless(context.Background(), runner, HeadlessRequest{
+					Prompt:    fmt.Sprintf("ok-%d", i),
+					SessionID: fmt.Sprintf("sess-ok-%d", i),
+				})
+				if err != nil {
+					errCh <- fmt.Errorf("success run %d: %w", i, err)
+					return
+				}
+				if res.Status != "ok" {
+					errCh <- fmt.Errorf("success run %d status %q", i, res.Status)
+				}
+			case 1:
+				runner := &budgetHeadlessRunner{model: "test", block: true}
+				res, err := RunHeadless(context.Background(), runner, HeadlessRequest{
+					Prompt:  fmt.Sprintf("hang-%d", i),
+					Timeout: 25 * time.Millisecond,
+				})
+				if err == nil || res.Status != "timeout" {
+					errCh <- fmt.Errorf("timeout run %d: err=%v status=%q", i, err, res.Status)
+				}
+			default:
+				runner := &budgetHeadlessRunner{model: "test", turns: 3}
+				res, err := RunHeadless(context.Background(), runner, HeadlessRequest{
+					Prompt:   fmt.Sprintf("turns-%d", i),
+					MaxTurns: 1,
+				})
+				if err == nil || res.Status != "error" || !strings.Contains(res.Error, "max turns exceeded") {
+					errCh <- fmt.Errorf("max-turns run %d: err=%v result=%+v", i, err, res)
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Error(err)
 	}
 }
