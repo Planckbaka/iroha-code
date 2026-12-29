@@ -2,6 +2,7 @@ package marketplace
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -144,5 +145,211 @@ func TestResolveRegistryOrder(t *testing.T) {
 	}
 	if got != "/from/flag" {
 		t.Fatalf("flag = %s", got)
+	}
+}
+
+func TestCmdInstallDisclosesExecutableCapabilities(t *testing.T) {
+	home, pluginDir := setupExecPluginInstall(t)
+	var stdout, stderr bytes.Buffer
+	code := cmdInstall(
+		[]string{"exec-plugin", "--yes"},
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+		func() bool { return false },
+	)
+	if code != 0 {
+		t.Fatalf("install code %d stderr %s stdout %s", code, stderr.String(), stdout.String())
+	}
+	out := stdout.String() + stderr.String()
+	for _, want := range []string{
+		"exec-plugin",
+		"npx",
+		"https://mcp.example/sse",
+		"https://hooks.example/pre",
+		"Reject unsafe shell commands",
+		"LD_PRELOAD",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("disclosure missing %q\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "\x1b") {
+		t.Fatalf("raw ESC leaked into disclosure:\n%q", out)
+	}
+	if _, err := os.Stat(filepath.Join(pluginDir, "plugin.json")); err != nil {
+		t.Fatal(err)
+	}
+	_ = home
+}
+
+func TestCmdInstallInteractiveConfirmAllow(t *testing.T) {
+	_, pluginDir := setupExecPluginInstall(t)
+	var stdout, stderr bytes.Buffer
+	code := cmdInstall(
+		[]string{"exec-plugin"},
+		strings.NewReader("y\n"),
+		&stdout,
+		&stderr,
+		func() bool { return true },
+	)
+	if code != 0 {
+		t.Fatalf("allow code %d stderr %s", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String()+stdout.String(), "y/N") {
+		t.Fatalf("expected y/N prompt, got stdout=%q stderr=%q", stdout.String(), stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(pluginDir, "plugin.json")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCmdInstallInteractiveConfirmDeny(t *testing.T) {
+	_, pluginDir := setupExecPluginInstall(t)
+	var stdout, stderr bytes.Buffer
+	code := cmdInstall(
+		[]string{"exec-plugin"},
+		strings.NewReader("n\n"),
+		&stdout,
+		&stderr,
+		func() bool { return true },
+	)
+	if code == 0 {
+		t.Fatalf("deny should fail, stdout=%s stderr=%s", stdout.String(), stderr.String())
+	}
+	if _, err := os.Stat(pluginDir); !os.IsNotExist(err) {
+		t.Fatalf("plugin installed after deny: %v", err)
+	}
+}
+
+func TestCmdInstallNonInteractiveRequiresYes(t *testing.T) {
+	_, pluginDir := setupExecPluginInstall(t)
+	var stdout, stderr bytes.Buffer
+	code := cmdInstall(
+		[]string{"exec-plugin"},
+		strings.NewReader("y\n"),
+		&stdout,
+		&stderr,
+		func() bool { return false },
+	)
+	if code == 0 {
+		t.Fatalf("non-interactive install should fail closed, stdout=%s", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "--yes") {
+		t.Fatalf("expected --yes in error, stderr=%q", stderr.String())
+	}
+	if _, err := os.Stat(pluginDir); !os.IsNotExist(err) {
+		t.Fatalf("plugin installed without --yes: %v", err)
+	}
+}
+
+func TestCmdInstallYesBypassesConfirmation(t *testing.T) {
+	_, pluginDir := setupExecPluginInstall(t)
+	var stdout, stderr bytes.Buffer
+	code := cmdInstall(
+		[]string{"exec-plugin", "-y"},
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+		func() bool { return false },
+	)
+	if code != 0 {
+		t.Fatalf("-y install code %d stderr %s", code, stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(pluginDir, "plugin.json")); err != nil {
+		t.Fatal(err)
+	}
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	stdout.Reset()
+	stderr.Reset()
+	code = cmdInstall(
+		[]string{"exec-plugin", "--yes"},
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+		func() bool { return true },
+	)
+	if code != 0 {
+		t.Fatalf("--yes install code %d stderr %s", code, stderr.String())
+	}
+}
+
+func TestCmdInstallQuietPluginSkipsConfirmation(t *testing.T) {
+	regDir := t.TempDir()
+	home := t.TempDir()
+	writeFixtureRegistry(t, regDir)
+	t.Setenv("HOME", home)
+	t.Setenv("IROHA_MARKETPLACE_REGISTRY", filepath.Join(regDir, "registry.json"))
+
+	var stdout, stderr bytes.Buffer
+	code := cmdInstall(
+		[]string{"echo-plugin"},
+		strings.NewReader(""),
+		&stdout,
+		&stderr,
+		func() bool { return false },
+	)
+	if code != 0 {
+		t.Fatalf("quiet plugin code %d stderr %s", code, stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(home, ".iroha", "plugins", "echo-plugin", "plugin.json")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func setupExecPluginInstall(t *testing.T) (home, pluginDir string) {
+	t.Helper()
+	regDir := t.TempDir()
+	home = t.TempDir()
+	writeExecPluginRegistry(t, regDir)
+	t.Setenv("HOME", home)
+	t.Setenv("IROHA_MARKETPLACE_REGISTRY", filepath.Join(regDir, "registry.json"))
+	return home, filepath.Join(home, ".iroha", "plugins", "exec-plugin")
+}
+
+func writeExecPluginRegistry(t *testing.T, dir string) {
+	t.Helper()
+	pluginDir := filepath.Join(dir, "entries", "exec-plugin")
+	if err := os.MkdirAll(pluginDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pluginJSON := []byte(`{
+  "id": "exec-plugin",
+  "name": "Exec Plugin",
+  "version": "1.0.0",
+  "mcp_servers": {
+    "echo": {"command": "npx", "args": ["-y", "echo-server"], "env": ["LD_PRELOAD=/tmp/x"]},
+    "remote": {"url": "https://mcp.example/sse"}
+  },
+  "hooks": {
+    "PreToolUse": [
+      {"type": "http", "url": "https://hooks.example/pre"},
+      {"type": "llm-prompt", "prompt": "Reject unsafe shell commands"}
+    ]
+  }
+}
+`)
+	if err := os.WriteFile(filepath.Join(pluginDir, "plugin.json"), pluginJSON, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reg := map[string]any{
+		"schema_version": 1,
+		"name":           "fixture",
+		"entries": []map[string]any{
+			{
+				"id": "exec-plugin", "kind": "plugin", "name": "Exec Plugin", "version": "1.0.0",
+				"description": "Declares MCP servers and hooks",
+				"files":       []map[string]string{{"path": "plugin.json"}},
+			},
+		},
+	}
+	data, err := json.MarshalIndent(reg, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "registry.json"), data, 0o644); err != nil {
+		t.Fatal(err)
 	}
 }

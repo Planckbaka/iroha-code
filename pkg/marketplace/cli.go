@@ -1,6 +1,7 @@
 package marketplace
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"golang.org/x/term"
 )
 
 // UsageText is the marketplace section printed by `iroha -h` and `iroha marketplace`.
@@ -18,7 +21,7 @@ func UsageText() string {
 
   iroha marketplace list [--installed] [--kind skill|plugin] [--scope user|project] [--registry URL]
   iroha marketplace search <query> [--kind skill|plugin] [--registry URL]
-  iroha marketplace install <id> [--scope user|project] [--registry URL]
+  iroha marketplace install <id> [--scope user|project] [--registry URL] [-y|--yes]
   iroha marketplace uninstall <id> [--scope user|project]
 
 These commands do not start the TUI and do not need an API key.
@@ -90,7 +93,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	case "search":
 		return cmdSearch(args[1:], stdout, stderr)
 	case "install":
-		return cmdInstall(args[1:], stdout, stderr)
+		return cmdInstall(args[1:], os.Stdin, stdout, stderr, stdinIsInteractive)
 	case "uninstall":
 		return cmdUninstall(args[1:], stdout, stderr)
 	default:
@@ -175,11 +178,13 @@ func cmdSearch(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func cmdInstall(args []string, stdout, stderr io.Writer) int {
+func cmdInstall(args []string, stdin io.Reader, stdout, stderr io.Writer, interactive func() bool) int {
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	scope := fs.String("scope", ScopeUser, "user or project")
 	registry := fs.String("registry", "", "Registry URL or registry.json path")
+	yesShort := fs.Bool("y", false, "Confirm executable plugin capabilities without prompting")
+	yesLong := fs.Bool("yes", false, "Confirm executable plugin capabilities without prompting")
 	if err := fs.Parse(normalizeArgs(args)); err != nil {
 		return flagErr(err, stdout)
 	}
@@ -201,10 +206,16 @@ func cmdInstall(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
+	src := Source{Location: loc}
+	id := fs.Arg(0)
+	if err := confirmPluginInstall(context.Background(), src, id, *yesShort || *yesLong, stdin, stderr, interactive); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
 	rec, err := Install(context.Background(), InstallRequest{
-		ID:       fs.Arg(0),
+		ID:       id,
 		Scope:    *scope,
-		Registry: Source{Location: loc},
+		Registry: src,
 		Layout:   layout,
 	})
 	if err != nil {
@@ -213,6 +224,74 @@ func cmdInstall(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "installed %s %s %s to %s\n", rec.Kind, rec.ID, rec.Version, rec.Path)
 	return 0
+}
+
+func confirmPluginInstall(ctx context.Context, src Source, id string, yes bool, stdin io.Reader, stderr io.Writer, interactive func() bool) error {
+	reg, err := Open(ctx, src)
+	if err != nil {
+		return err
+	}
+	entry, err := reg.Find(id)
+	if err != nil {
+		return err
+	}
+	if entry.Kind != KindPlugin {
+		return nil
+	}
+	manifest, err := readPluginManifestFromRegistry(ctx, src, entry)
+	if err != nil {
+		return err
+	}
+	summary, err := InspectPluginExecutables(manifest)
+	if err != nil {
+		return err
+	}
+	if !summary.RequiresConfirmation {
+		return nil
+	}
+	fmt.Fprint(stderr, FormatCapabilitySummary(summary))
+	if yes {
+		return nil
+	}
+	if interactive == nil || !interactive() {
+		return fmt.Errorf("plugin %s declares executable capabilities; re-run with --yes to confirm non-interactively", sanitizeDisplay(entry.ID))
+	}
+	fmt.Fprint(stderr, "Install this plugin? [y/N] ")
+	answer, err := readConfirmAnswer(stdin)
+	if err != nil {
+		return fmt.Errorf("read confirmation: %w", err)
+	}
+	if !isYesAnswer(answer) {
+		return fmt.Errorf("installation cancelled")
+	}
+	return nil
+}
+
+func readConfirmAnswer(stdin io.Reader) (string, error) {
+	if stdin == nil {
+		return "", io.EOF
+	}
+	scanner := bufio.NewScanner(stdin)
+	if !scanner.Scan() {
+		if err := scanner.Err(); err != nil {
+			return "", err
+		}
+		return "", io.EOF
+	}
+	return scanner.Text(), nil
+}
+
+func isYesAnswer(answer string) bool {
+	switch strings.ToLower(strings.TrimSpace(answer)) {
+	case "y", "yes":
+		return true
+	default:
+		return false
+	}
+}
+
+func stdinIsInteractive() bool {
+	return term.IsTerminal(int(os.Stdin.Fd()))
 }
 
 func cmdUninstall(args []string, stdout, stderr io.Writer) int {
