@@ -384,6 +384,22 @@ func RunDiagnostics() string {
 	return cardStyle.Render(sb.String())
 }
 
+const defaultDoctorWrapWidth = 80
+
+// doctorOutputWidth returns a usable wrap width for /doctor output.
+func doctorOutputWidth(width int) int {
+	if width <= 0 {
+		return defaultDoctorWrapWidth
+	}
+	return width
+}
+
+// wrapDoctorReport wraps a diagnostic report to the TUI width so pre-formatted
+// doctor lines cannot overflow the terminal and corrupt differential redraw.
+func wrapDoctorReport(report string, width int) string {
+	return WrapIndented(report, doctorOutputWidth(width))
+}
+
 const doctorCmdTimeout = 2 * time.Second
 
 func doctorCommandOutput(name string, args ...string) ([]byte, error) {
