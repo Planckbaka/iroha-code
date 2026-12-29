@@ -4,7 +4,7 @@
 # iroha
 
 ## Purpose
-Primary CLI entry point. Resolves configuration (flags > env vars > config file > wizard), initializes the agent runner with LLM adapter and tools, and launches the Bubble Tea TUI. Also supports teammate mode for multi-agent IPC.
+Primary CLI entry point. Resolves configuration (flags > env vars > config file > wizard), initializes the agent runner with LLM adapter and tools, and launches the custom Lipgloss/Glamour TUI. Also supports teammate mode for multi-agent IPC.
 
 ## Key Files
 | File | Description |
@@ -40,7 +40,7 @@ Primary CLI entry point. Resolves configuration (flags > env vars > config file 
 - `github.com/Planckbaka/iroha-code/pkg/marketplace` — registry list, search, install, and uninstall
 - `github.com/Planckbaka/iroha-code/pkg/version` — build version string
 - `github.com/Planckbaka/iroha-code/pkg/update` — GitHub Release download, checksum, and binary replace
-- `github.com/Planckbaka/iroha-code/pkg/tui` — TUI model and program (Bubble Tea)
+- `github.com/Planckbaka/iroha-code/pkg/tui` — custom Lipgloss/Glamour TUI
 
 ### External
 - `github.com/google/uuid` — Session ID generation

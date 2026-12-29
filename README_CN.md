@@ -15,8 +15,8 @@
   <a href="https://github.com/Planckbaka/iroha-code/actions/workflows/ci.yml">
     <img src="https://github.com/Planckbaka/iroha-code/actions/workflows/ci.yml/badge.svg" alt="CI">
   </a>
-  <a href="https://github.com/Planckbaka/iroha-code/releases/tag/v0.1.0">
-    <img src="https://img.shields.io/badge/release-v0.1.0-blue" alt="v0.1.0">
+  <a href="https://github.com/Planckbaka/iroha-code/releases/tag/v0.2.0">
+    <img src="https://img.shields.io/badge/release-v0.2.0-blue" alt="v0.2.0">
   </a>
   <a href="https://go.dev/">
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go" alt="Go 版本">
@@ -48,27 +48,23 @@
 go install github.com/Planckbaka/iroha-code/cmd/iroha@latest
 ```
 
-> **版本说明：** `@latest`、`install.sh`（`PATH` 里有 `go` 时）和 v0.1.0 压缩包安装的都是 **v0.1.0**。该版本没有 `--print`、`iroha marketplace`、会话内 `/model <name>`、`iroha version` 和 `iroha update`。这些能力在 `main`（`@main`）上，直到下一个版本（`v0.2.0`）发布。从 `main` 构建：
->
-> ```bash
-> go install github.com/Planckbaka/iroha-code/cmd/iroha@main
-> ```
+> **版本说明：** `@latest`、`install.sh` 和 v0.2.0 压缩包安装的是 **v0.2.0**，其中包含 `--print`、`iroha marketplace`、会话内 `/model <name>`、`iroha version` 和 `iroha update`。更早的 v0.1.0 压缩包没有这些能力。
 
 `go install` 把 `iroha` 写到 `$(go env GOBIN)`；`GOBIN` 为空时写到 `$(go env GOPATH)/bin`。
 
-### GitHub Release v0.1.0
+### GitHub Release v0.2.0
 
-发布页：<https://github.com/Planckbaka/iroha-code/releases/tag/v0.1.0>
+发布页：<https://github.com/Planckbaka/iroha-code/releases/tag/v0.2.0>
 
 每个压缩包里的二进制名都是 `iroha`。资源：
 
 | 文件 | 平台 |
 | --- | --- |
-| [`iroha_0.1.0_darwin_amd64.tar.gz`](https://github.com/Planckbaka/iroha-code/releases/download/v0.1.0/iroha_0.1.0_darwin_amd64.tar.gz) | macOS amd64 |
-| [`iroha_0.1.0_darwin_arm64.tar.gz`](https://github.com/Planckbaka/iroha-code/releases/download/v0.1.0/iroha_0.1.0_darwin_arm64.tar.gz) | macOS arm64 |
-| [`iroha_0.1.0_linux_amd64.tar.gz`](https://github.com/Planckbaka/iroha-code/releases/download/v0.1.0/iroha_0.1.0_linux_amd64.tar.gz) | Linux amd64 |
-| [`iroha_0.1.0_linux_arm64.tar.gz`](https://github.com/Planckbaka/iroha-code/releases/download/v0.1.0/iroha_0.1.0_linux_arm64.tar.gz) | Linux arm64 |
-| [`checksums.txt`](https://github.com/Planckbaka/iroha-code/releases/download/v0.1.0/checksums.txt) | SHA256 校验和 |
+| [`iroha_0.2.0_darwin_amd64.tar.gz`](https://github.com/Planckbaka/iroha-code/releases/download/v0.2.0/iroha_0.2.0_darwin_amd64.tar.gz) | macOS amd64 |
+| [`iroha_0.2.0_darwin_arm64.tar.gz`](https://github.com/Planckbaka/iroha-code/releases/download/v0.2.0/iroha_0.2.0_darwin_arm64.tar.gz) | macOS arm64 |
+| [`iroha_0.2.0_linux_amd64.tar.gz`](https://github.com/Planckbaka/iroha-code/releases/download/v0.2.0/iroha_0.2.0_linux_amd64.tar.gz) | Linux amd64 |
+| [`iroha_0.2.0_linux_arm64.tar.gz`](https://github.com/Planckbaka/iroha-code/releases/download/v0.2.0/iroha_0.2.0_linux_arm64.tar.gz) | Linux arm64 |
+| [`checksums.txt`](https://github.com/Planckbaka/iroha-code/releases/download/v0.2.0/checksums.txt) | SHA256 校验和 |
 
 之后匹配 `v*` 的 tag 由 [`.github/workflows/release.yml`](.github/workflows/release.yml) 用 [GoReleaser](.goreleaser.yml) 构建。包名格式是 `iroha_<version>_<os>_<arch>.tar.gz`，平台为 darwin/linux，架构为 amd64/arm64。
 
@@ -162,7 +158,7 @@ iroha update --check
 iroha update
 ```
 
-`go install github.com/Planckbaka/iroha-code/cmd/iroha@latest` 目前安装的是最新 tag v0.1.0。要使用本页描述的能力，请改用 `@main`。`.goreleaser.yml` 没有 Windows 包。
+`go install github.com/Planckbaka/iroha-code/cmd/iroha@latest` 安装的是最新 tag v0.2.0。`go install` 得到的二进制执行 `iroha version` 时打印 `dev`；v0.2.0 发布包打印 `v0.2.0`。`.goreleaser.yml` 没有 Windows 包。
 
 ### 提供商
 
