@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -112,7 +113,7 @@ func TestDoctorSandboxReadiness(t *testing.T) {
 			lookPath:      found,
 			wantHelper:    "bwrap",
 			wantAvailable: true,
-			wantContains:  []string{"available", "bwrap"},
+			wantContains:  []string{"bwrap found on path"},
 		},
 		{
 			name:          "linux bwrap missing falls back",
@@ -128,7 +129,7 @@ func TestDoctorSandboxReadiness(t *testing.T) {
 			lookPath:      found,
 			wantHelper:    "sandbox-exec",
 			wantAvailable: true,
-			wantContains:  []string{"available", "sandbox-exec"},
+			wantContains:  []string{"sandbox-exec found on path"},
 		},
 		{
 			name:          "darwin sandbox-exec missing falls back",
@@ -227,7 +228,78 @@ func TestDoctorConfigPermissions(t *testing.T) {
 			if tt.wantTooOpen && !strings.Contains(strings.ToLower(got.Message), "chmod") {
 				t.Errorf("loose permissions should recommend chmod, got %q", got.Message)
 			}
+			if tt.wantTooOpen && !strings.Contains(got.Message, strconv.Quote(tt.path)) {
+				t.Errorf("chmod suggestion should quote the config path, got %q", got.Message)
+			}
 		})
+	}
+
+	t.Run("directory is not treated as a regular config file", func(t *testing.T) {
+		dirPath := filepath.Join(dir, "config-dir")
+		if err := os.Mkdir(dirPath, 0o755); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		got := inspectConfigPermissions(dirPath, os.Stat)
+		if got.TooOpen {
+			t.Errorf("directory should not be reported as too-open config permissions: %+v", got)
+		}
+		if strings.Contains(strings.ToLower(got.Message), "chmod") {
+			t.Errorf("directory check must not suggest chmod 600, got %q", got.Message)
+		}
+		if !strings.Contains(strings.ToLower(got.Message), "regular file") {
+			t.Errorf("directory check should say the path is not a regular file, got %q", got.Message)
+		}
+	})
+}
+
+func TestDoctorProviderEnvKey(t *testing.T) {
+	tests := []struct {
+		provider string
+		want     string
+	}{
+		{provider: "openai", want: "OPENAI_API_KEY"},
+		{provider: "OpenAI", want: "OPENAI_API_KEY"},
+		{provider: "claude", want: "ANTHROPIC_API_KEY"},
+		{provider: "glm", want: "ZHIPU_API_KEY"},
+		{provider: "gemini", want: "GEMINI_API_KEY"},
+		{provider: "Gemini", want: "GEMINI_API_KEY"},
+		{provider: "unknown-provider", want: ""},
+		{provider: "", want: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.provider+"_"+tt.want, func(t *testing.T) {
+			got := providerEnvKey(tt.provider)
+			if got != tt.want {
+				t.Errorf("providerEnvKey(%q) = %q, want %q", tt.provider, got, tt.want)
+			}
+			if tt.provider != "glm" && tt.provider != "GLM" && got == "ZHIPU_API_KEY" {
+				t.Errorf("providerEnvKey(%q) fell back to GLM env key %q", tt.provider, got)
+			}
+		})
+	}
+}
+
+func TestDoctorSlashCommandDispatch(t *testing.T) {
+	app := NewApp(nil, "doctor-session", false, "")
+	app.state = statePrompt
+
+	if app.handleRawSlashCommand("/doctor") {
+		t.Fatal("/doctor should not request exit")
+	}
+	if app.history.Len() < 2 {
+		t.Fatalf("expected user and system history entries after /doctor, got %d", app.history.Len())
+	}
+
+	rendered := strings.Join(app.history.Render(120, 10000), "\n")
+	if strings.Contains(rendered, "Unknown command") {
+		t.Fatalf("/doctor was not dispatched; history:\n%s", rendered)
+	}
+	if !strings.Contains(rendered, "Diagnostic Report") {
+		t.Fatalf("/doctor should render the diagnostic report, got:\n%s", rendered)
+	}
+	if !strings.Contains(rendered, "OS Sandbox") {
+		t.Fatalf("/doctor report missing sandbox section, got:\n%s", rendered)
 	}
 }
 

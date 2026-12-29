@@ -933,6 +933,9 @@ func (a *App) handleRawSlashCommand(inputVal string) bool {
 			}
 		}
 
+	case "/doctor":
+		replyLog = RunDiagnostics()
+
 	default:
 		replyLog = StyleToolError.Render(fmt.Sprintf("[error] Unknown command: %s", cmdName))
 	}

@@ -79,7 +79,7 @@ func inspectSandbox(goos string, lookPath func(string) (string, error)) sandboxC
 		Helper:    helper,
 		Path:      path,
 		Available: true,
-		Message:   fmt.Sprintf("OS sandboxing is available via %s (%s)", helper, path),
+		Message:   fmt.Sprintf("%s found on PATH (%s)", helper, path),
 	}
 }
 
@@ -102,6 +102,15 @@ func inspectConfigPermissions(path string, stat func(string) (os.FileInfo, error
 		}
 	}
 
+	if !info.Mode().IsRegular() {
+		return configPermCheck{
+			Path:    path,
+			Present: false,
+			Mode:    info.Mode().Perm(),
+			Message: fmt.Sprintf("%q is not a regular file", path),
+		}
+	}
+
 	perm := info.Mode().Perm()
 	tooOpen := perm&0o077 != 0
 	if tooOpen {
@@ -110,14 +119,14 @@ func inspectConfigPermissions(path string, stat func(string) (os.FileInfo, error
 			Present: true,
 			Mode:    perm,
 			TooOpen: true,
-			Message: fmt.Sprintf("%s mode %04o is looser than 0600 (group/world accessible); run chmod 600 %s", path, perm, path),
+			Message: fmt.Sprintf("%q mode %04o is looser than 0600 (group/world accessible); run chmod 600 %q", path, perm, path),
 		}
 	}
 	return configPermCheck{
 		Path:    path,
 		Present: true,
 		Mode:    perm,
-		Message: fmt.Sprintf("%s mode %04o is owner-only", path, perm),
+		Message: fmt.Sprintf("%q mode %04o is owner-only", path, perm),
 	}
 }
 
@@ -130,10 +139,20 @@ func formatSecretStatus(label, value string) string {
 }
 
 func providerEnvKey(provider string) string {
-	if strings.EqualFold(strings.TrimSpace(provider), "gemini") {
+	name := strings.ToLower(strings.TrimSpace(provider))
+	if name == "" {
+		return ""
+	}
+	if _, ok := config.ProviderDefaults[name]; ok {
+		return config.DefaultProviderConfig(name).EnvKey
+	}
+	// Gemini is a supported session provider, but it is absent from
+	// ProviderDefaults. DefaultProviderConfig would otherwise fall back to
+	// GLM and report ZHIPU_API_KEY.
+	if name == "gemini" {
 		return "GEMINI_API_KEY"
 	}
-	return config.DefaultProviderConfig(provider).EnvKey
+	return ""
 }
 
 // RunDiagnostics executes environmental health checks and returns a styled dashboard report.
@@ -202,6 +221,8 @@ func RunDiagnostics() string {
 		switch {
 		case !perm.Present && strings.Contains(perm.Message, "not present"):
 			sb.WriteString(fmt.Sprintf("    %s %s\n", warnMark, perm.Message))
+		case !perm.Present && strings.Contains(perm.Message, "not a regular file"):
+			sb.WriteString(fmt.Sprintf("    %s %s\n", failMark, perm.Message))
 		case perm.TooOpen:
 			sb.WriteString(fmt.Sprintf("    %s %s\n", warnMark, perm.Message))
 		case perm.Present:

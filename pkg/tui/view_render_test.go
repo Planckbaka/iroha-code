@@ -867,6 +867,13 @@ func TestHandleRawSlashCommand_AdditionalBranches(t *testing.T) {
 				if app.history.Len() == 0 {
 					t.Error("expected history entries after /doctor")
 				}
+				rendered := strings.Join(app.history.Render(120, 10000), "\n")
+				if strings.Contains(rendered, "Unknown command") {
+					t.Errorf("/doctor should be dispatched, got unknown command in history")
+				}
+				if !strings.Contains(rendered, "Diagnostic Report") {
+					t.Errorf("/doctor should render the diagnostic report")
+				}
 			},
 		},
 	}
