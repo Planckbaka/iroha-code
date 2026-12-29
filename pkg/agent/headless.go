@@ -42,9 +42,12 @@ type HeadlessRequest struct {
 	// Stderr receives denial notices for tool calls that would have prompted
 	// the TUI. It is never used for the agent result.
 	Stderr io.Writer
-	// Timeout, when greater than zero, bounds the run with context.WithTimeout.
+	// Timeout, when greater than zero, bounds the run with context.WithTimeout,
+	// including time spent waiting for the process-wide headless run lock.
+	// Negative values are rejected.
 	Timeout time.Duration
 	// MaxTurns, when greater than zero, stops the run after that many model turns.
+	// Negative values are rejected.
 	MaxTurns int
 }
 
@@ -83,23 +86,51 @@ type HeadlessResult struct {
 
 var ansiPattern = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
-// headlessRunMu serializes print-mode runs. Confirmation and tool-status
+// headlessRunGate serializes print-mode runs. Confirmation and tool-status
 // bridges are process-wide, so overlapping RunHeadless calls would otherwise
-// race on those channels.
-var headlessRunMu sync.Mutex
+// race on those channels. A buffered channel of capacity 1 lets waiters
+// observe Timeout / parent ctx cancellation instead of blocking on a mutex.
+var headlessRunGate = func() chan struct{} {
+	ch := make(chan struct{}, 1)
+	ch <- struct{}{}
+	return ch
+}()
 
 // errHeadlessTimeout is the cause attached to a headless Timeout budget.
 // Upstream caller deadlines keep context.DeadlineExceeded as their cause.
 var errHeadlessTimeout = errors.New("headless: timeout")
 
-// errHeadlessMaxTurns is returned when MaxTurns is exceeded.
-type errHeadlessMaxTurns struct {
+// ErrHeadlessMaxTurns is returned when MaxTurns is exceeded.
+var ErrHeadlessMaxTurns = errors.New("headless: max turns exceeded")
+
+// headlessMaxTurnsError carries the observed turn count for diagnostics.
+type headlessMaxTurnsError struct {
 	limit int
 	seen  int
 }
 
-func (e errHeadlessMaxTurns) Error() string {
+func (e headlessMaxTurnsError) Error() string {
 	return fmt.Sprintf("headless: max turns exceeded (%d > %d)", e.seen, e.limit)
+}
+
+func (e headlessMaxTurnsError) Unwrap() error {
+	return ErrHeadlessMaxTurns
+}
+
+func acquireHeadlessRun(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case <-headlessRunGate:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func releaseHeadlessRun() {
+	headlessRunGate <- struct{}{}
 }
 
 // RunHeadless runs one prompt without the TUI.
@@ -109,9 +140,10 @@ func (e errHeadlessMaxTurns) Error() string {
 // mode (-p / --plan) before calling when those policies are wanted.
 //
 // Timeout and MaxTurns default to zero, which preserves the previous
-// unbounded behavior. A positive Timeout wraps ctx with context.WithTimeout.
-// A positive MaxTurns cancels the run once that many model turns have been
-// observed and returns a structured max-turns error.
+// unbounded behavior. A positive Timeout wraps ctx with context.WithTimeout
+// before waiting for the process-wide run lock. Negative Timeout or MaxTurns
+// values are rejected. A positive MaxTurns cancels the run once that many
+// model turns have been observed and returns ErrHeadlessMaxTurns.
 //
 // On an agent failure the result is still populated (IsError, Error, Status,
 // DurationMS, and any partial Result) and the error is returned.
@@ -131,14 +163,21 @@ func RunHeadless(ctx context.Context, r HeadlessRunner, req HeadlessRequest) (He
 	if req.UserID == "" {
 		req.UserID = DefaultUserID
 	}
+	if req.Timeout < 0 {
+		err := fmt.Errorf("headless: Timeout must be >= 0")
+		return finishHeadlessResult(HeadlessResult{Type: "result", SessionID: req.SessionID}, start, err, false), err
+	}
+	if req.MaxTurns < 0 {
+		err := fmt.Errorf("headless: MaxTurns must be >= 0")
+		return finishHeadlessResult(HeadlessResult{Type: "result", SessionID: req.SessionID}, start, err, false), err
+	}
 	stderr := req.Stderr
 	if stderr == nil {
 		stderr = io.Discard
 	}
 
-	headlessRunMu.Lock()
-	defer headlessRunMu.Unlock()
-
+	// Apply Timeout / parent deadline before waiting for the run lock so a
+	// queued caller cannot block past its budget.
 	runCtx, runCancel := context.WithCancel(ctx)
 	defer runCancel()
 	if req.Timeout > 0 {
@@ -146,6 +185,23 @@ func RunHeadless(ctx context.Context, r HeadlessRunner, req HeadlessRequest) (He
 		runCtx, timeoutCancel = context.WithTimeoutCause(runCtx, req.Timeout, errHeadlessTimeout)
 		defer timeoutCancel()
 	}
+
+	if err := acquireHeadlessRun(runCtx); err != nil {
+		timedOut := req.Timeout > 0 && errors.Is(context.Cause(runCtx), errHeadlessTimeout)
+		res := HeadlessResult{
+			Type:           "result",
+			SessionID:      req.SessionID,
+			PermissionMode: string(GlobalPermissionManager.GetMode()),
+		}
+		if r != nil {
+			res.Model = r.ModelName()
+			res.Tokens = r.GetTokenUsage()
+			res.CostUSD = config.EstimateCost(res.Model, res.Tokens)
+		}
+		res = finishHeadlessResult(res, start, err, timedOut)
+		return res, err
+	}
+	defer releaseHeadlessRun()
 
 	res := HeadlessResult{
 		Type:           "result",
@@ -219,7 +275,7 @@ func RunHeadless(ctx context.Context, r HeadlessRunner, req HeadlessRequest) (He
 
 	turns.finish()
 	if exceeded, seen := turns.exceeded(); exceeded {
-		err = errHeadlessMaxTurns{limit: req.MaxTurns, seen: seen}
+		err = headlessMaxTurnsError{limit: req.MaxTurns, seen: seen}
 	} else if err == nil || isHeadlessContextError(err) {
 		// CustomRunner reports cancel/timeout by calling onDone without
 		// onError. A finished signal with a dead context is still a failure.

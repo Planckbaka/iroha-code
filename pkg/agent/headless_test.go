@@ -543,6 +543,9 @@ func TestHeadlessMaxTurnsEnforced(t *testing.T) {
 	if !strings.Contains(err.Error(), "max turns exceeded") {
 		t.Fatalf("error = %v", err)
 	}
+	if !errors.Is(err, ErrHeadlessMaxTurns) {
+		t.Fatalf("error = %v, want ErrHeadlessMaxTurns", err)
+	}
 	if res.Status != "error" {
 		t.Errorf("status = %q, want error", res.Status)
 	}
@@ -771,5 +774,179 @@ func TestHeadlessConcurrentSafety(t *testing.T) {
 	close(errCh)
 	for err := range errCh {
 		t.Error(err)
+	}
+}
+
+type holdHeadlessRunner struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (h *holdHeadlessRunner) Execute(ctx context.Context, userID, sessionID, prompt string, onEvent func(*session.Event), onError func(error), onDone func()) {
+	select {
+	case <-h.started:
+	default:
+		close(h.started)
+	}
+	select {
+	case <-h.release:
+		onDone()
+	case <-ctx.Done():
+		onDone()
+	}
+}
+
+func (h *holdHeadlessRunner) ModelName() string  { return "test" }
+func (h *holdHeadlessRunner) GetTokenUsage() int { return 0 }
+
+type rejectExecuteRunner struct{}
+
+func (rejectExecuteRunner) Execute(ctx context.Context, userID, sessionID, prompt string, onEvent func(*session.Event), onError func(error), onDone func()) {
+	onError(fmt.Errorf("runner should not execute"))
+}
+
+func (rejectExecuteRunner) ModelName() string  { return "test" }
+func (rejectExecuteRunner) GetTokenUsage() int { return 0 }
+
+func TestHeadlessQueuedLockTimeout(t *testing.T) {
+	holder := &holdHeadlessRunner{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	holderDone := make(chan struct{})
+	go func() {
+		defer close(holderDone)
+		_, _ = RunHeadless(context.Background(), holder, HeadlessRequest{
+			Prompt:    "hold",
+			SessionID: "sess-hold",
+			Timeout:   2 * time.Second,
+		})
+	}()
+
+	select {
+	case <-holder.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("holder did not acquire the headless run lock")
+	}
+
+	start := time.Now()
+	res, err := RunHeadless(context.Background(), &budgetHeadlessRunner{model: "test", turns: 1}, HeadlessRequest{
+		Prompt:    "queued",
+		SessionID: "sess-queued-timeout",
+		Timeout:   40 * time.Millisecond,
+	})
+	elapsed := time.Since(start)
+
+	close(holder.release)
+	select {
+	case <-holderDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("holder did not finish")
+	}
+
+	if err == nil {
+		t.Fatal("queued call should time out while waiting for the lock")
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v, want deadline exceeded", err)
+	}
+	if res.Status != "timeout" {
+		t.Errorf("status = %q, want timeout", res.Status)
+	}
+	if elapsed > 500*time.Millisecond {
+		t.Fatalf("queued timeout waited %s; Timeout must apply before lock acquisition", elapsed)
+	}
+}
+
+func TestHeadlessQueuedParentCancel(t *testing.T) {
+	holder := &holdHeadlessRunner{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	holderDone := make(chan struct{})
+	go func() {
+		defer close(holderDone)
+		_, _ = RunHeadless(context.Background(), holder, HeadlessRequest{
+			Prompt:    "hold",
+			SessionID: "sess-hold-cancel",
+			Timeout:   2 * time.Second,
+		})
+	}()
+
+	select {
+	case <-holder.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("holder did not acquire the headless run lock")
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	queuedDone := make(chan struct{})
+	var res HeadlessResult
+	var err error
+	go func() {
+		defer close(queuedDone)
+		res, err = RunHeadless(ctx, &budgetHeadlessRunner{model: "test", turns: 1}, HeadlessRequest{
+			Prompt:    "queued",
+			SessionID: "sess-queued-cancel",
+		})
+	}()
+
+	time.Sleep(20 * time.Millisecond)
+	cancel()
+
+	select {
+	case <-queuedDone:
+	case <-time.After(500 * time.Millisecond):
+		close(holder.release)
+		t.Fatal("queued call ignored parent ctx cancellation while waiting for the lock")
+	}
+
+	close(holder.release)
+	select {
+	case <-holderDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("holder did not finish")
+	}
+
+	if err == nil {
+		t.Fatal("queued call should fail when parent ctx is cancelled")
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v, want context.Canceled", err)
+	}
+	if res.Status != "error" {
+		t.Errorf("status = %q, want error for parent cancellation", res.Status)
+	}
+}
+
+func TestHeadlessNegativeTimeoutAndMaxTurns(t *testing.T) {
+	runner := rejectExecuteRunner{}
+
+	res, err := RunHeadless(context.Background(), runner, HeadlessRequest{
+		Prompt:  "hi",
+		Timeout: -1 * time.Millisecond,
+	})
+	if err == nil {
+		t.Fatal("expected negative Timeout to be rejected")
+	}
+	if !strings.Contains(err.Error(), "Timeout must be >= 0") {
+		t.Fatalf("timeout error = %v", err)
+	}
+	if !res.IsError || res.Status != "error" {
+		t.Errorf("timeout result = %+v", res)
+	}
+
+	res, err = RunHeadless(context.Background(), runner, HeadlessRequest{
+		Prompt:   "hi",
+		MaxTurns: -3,
+	})
+	if err == nil {
+		t.Fatal("expected negative MaxTurns to be rejected")
+	}
+	if !strings.Contains(err.Error(), "MaxTurns must be >= 0") {
+		t.Fatalf("max turns error = %v", err)
+	}
+	if !res.IsError || res.Status != "error" {
+		t.Errorf("max turns result = %+v", res)
 	}
 }
