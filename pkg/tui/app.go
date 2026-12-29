@@ -41,9 +41,17 @@ type App struct {
 	runner *agent.CustomRunner
 
 	// Session context
-	ctx       context.Context
-	cancel    context.CancelFunc
-	sessionID string
+	ctx        context.Context
+	cancel     context.CancelFunc
+	lifeCtx    context.Context
+	lifeCancel context.CancelFunc
+	sessionID  string
+	sessionGen uint64
+
+	// Event loop delivery for background work such as /doctor.
+	eventChan     chan any
+	doctorRunning bool
+	doctorRun     func() string
 
 	// Bridge callbacks (wired for agent communication)
 	OnEvent func(*session.Event)
@@ -82,6 +90,7 @@ type App struct {
 // NewApp creates and wires all components.
 func NewApp(runner *agent.CustomRunner, sessionID string, startInSessionPicker bool, startupPrompt string) *App {
 	ctx, cancel := context.WithCancel(context.Background())
+	lifeCtx, lifeCancel := context.WithCancel(context.Background())
 
 	focus := &FocusModel{Owner: FocusNone}
 	history := NewHistoryStore()
@@ -94,6 +103,8 @@ func NewApp(runner *agent.CustomRunner, sessionID string, startInSessionPicker b
 		runner:               runner,
 		ctx:                  ctx,
 		cancel:               cancel,
+		lifeCtx:              lifeCtx,
+		lifeCancel:           lifeCancel,
 		sessionID:            sessionID,
 		startInSessionPicker: startInSessionPicker,
 		startupPrompt:        startupPrompt,
@@ -170,6 +181,13 @@ func (a *App) HandleEvent(event any) bool {
 		return false
 	case AgentDoneMsg:
 		a.finalizeTurn()
+		return false
+	case DoctorResultMsg:
+		a.doctorRunning = false
+		if msg.SessionID != a.sessionID || msg.Generation != a.sessionGen {
+			return false
+		}
+		a.history.Add(HistoryEntry{Role: RoleSystem, Content: msg.Report})
 		return false
 	case Key:
 		return a.handleKey(msg)
@@ -403,6 +421,7 @@ func (a *App) handleSessionSelect(sessionID string) {
 		return
 	}
 	a.sessionID = sessionID
+	a.sessionGen++
 	old := a.state
 	a.state = statePrompt
 	a.notifyStateChange(old)
@@ -410,6 +429,7 @@ func (a *App) handleSessionSelect(sessionID string) {
 
 func (a *App) handleNewSession() {
 	a.sessionID = uuid.New().String()
+	a.sessionGen++
 	a.replaceHistory(NewHistoryStore())
 	a.totalTokens = 0
 	old := a.state
@@ -673,9 +693,15 @@ func RunApp(runner *agent.CustomRunner, sessionID string, startInSessionPicker b
 		defer disableMouseTracking(os.Stdout)
 	}
 	eventChan := make(chan any, 256)
+	app.eventChan = eventChan
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	if app.lifeCancel != nil {
+		app.lifeCancel()
+	}
+	app.lifeCtx, app.lifeCancel = context.WithCancel(ctx)
+	defer app.lifeCancel()
 
 	// Apply initial mode
 	if initialMode != "" {
@@ -933,6 +959,9 @@ func (a *App) handleRawSlashCommand(inputVal string) bool {
 			}
 		}
 
+	case "/doctor":
+		replyLog = a.startDoctor()
+
 	default:
 		replyLog = StyleToolError.Render(fmt.Sprintf("[error] Unknown command: %s", cmdName))
 	}
@@ -940,4 +969,41 @@ func (a *App) handleRawSlashCommand(inputVal string) bool {
 	a.history.Add(HistoryEntry{Role: RoleUser, Content: inputVal})
 	a.history.Add(HistoryEntry{Role: RoleSystem, Content: replyLog})
 	return false
+}
+
+func (a *App) startDoctor() string {
+	if a.doctorRunning {
+		return "Diagnostics already running..."
+	}
+
+	a.doctorRunning = true
+	run := a.doctorRun
+	if run == nil {
+		run = RunDiagnostics
+	}
+	ch := a.eventChan
+	ctx := a.lifeCtx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	sessionID := a.sessionID
+	generation := a.sessionGen
+
+	go func() {
+		report := run()
+		msg := DoctorResultMsg{
+			Report:     report,
+			SessionID:  sessionID,
+			Generation: generation,
+		}
+		if ch == nil {
+			return
+		}
+		select {
+		case ch <- msg:
+		case <-ctx.Done():
+		}
+	}()
+
+	return "Running diagnostics..."
 }

@@ -79,7 +79,7 @@ func inspectSandbox(goos string, lookPath func(string) (string, error)) sandboxC
 		Helper:    helper,
 		Path:      path,
 		Available: true,
-		Message:   fmt.Sprintf("OS sandboxing is available via %s (%s)", helper, path),
+		Message:   fmt.Sprintf("%s found on PATH (%s)", helper, path),
 	}
 }
 
@@ -102,6 +102,15 @@ func inspectConfigPermissions(path string, stat func(string) (os.FileInfo, error
 		}
 	}
 
+	if !info.Mode().IsRegular() {
+		return configPermCheck{
+			Path:    path,
+			Present: false,
+			Mode:    info.Mode().Perm(),
+			Message: fmt.Sprintf("%q is not a regular file", path),
+		}
+	}
+
 	perm := info.Mode().Perm()
 	tooOpen := perm&0o077 != 0
 	if tooOpen {
@@ -110,14 +119,14 @@ func inspectConfigPermissions(path string, stat func(string) (os.FileInfo, error
 			Present: true,
 			Mode:    perm,
 			TooOpen: true,
-			Message: fmt.Sprintf("%s mode %04o is looser than 0600 (group/world accessible); run chmod 600 %s", path, perm, path),
+			Message: fmt.Sprintf("%q mode %04o is looser than 0600 (group/world accessible); run chmod 600 %q", path, perm, path),
 		}
 	}
 	return configPermCheck{
 		Path:    path,
 		Present: true,
 		Mode:    perm,
-		Message: fmt.Sprintf("%s mode %04o is owner-only", path, perm),
+		Message: fmt.Sprintf("%q mode %04o is owner-only", path, perm),
 	}
 }
 
@@ -130,10 +139,20 @@ func formatSecretStatus(label, value string) string {
 }
 
 func providerEnvKey(provider string) string {
-	if strings.EqualFold(strings.TrimSpace(provider), "gemini") {
+	name := strings.ToLower(strings.TrimSpace(provider))
+	if name == "" {
+		return ""
+	}
+	if _, ok := config.ProviderDefaults[name]; ok {
+		return config.DefaultProviderConfig(name).EnvKey
+	}
+	// Gemini is a supported session provider, but it is absent from
+	// ProviderDefaults. DefaultProviderConfig would otherwise fall back to
+	// GLM and report ZHIPU_API_KEY.
+	if name == "gemini" {
 		return "GEMINI_API_KEY"
 	}
-	return config.DefaultProviderConfig(provider).EnvKey
+	return ""
 }
 
 // RunDiagnostics executes environmental health checks and returns a styled dashboard report.
@@ -202,6 +221,8 @@ func RunDiagnostics() string {
 		switch {
 		case !perm.Present && strings.Contains(perm.Message, "not present"):
 			sb.WriteString(fmt.Sprintf("    %s %s\n", warnMark, perm.Message))
+		case !perm.Present && strings.Contains(perm.Message, "not a regular file"):
+			sb.WriteString(fmt.Sprintf("    %s %s\n", failMark, perm.Message))
 		case perm.TooOpen:
 			sb.WriteString(fmt.Sprintf("    %s %s\n", warnMark, perm.Message))
 		case perm.Present:
@@ -269,21 +290,19 @@ func RunDiagnostics() string {
 
 	// 6. Git status
 	sb.WriteString(lipgloss.NewStyle().Foreground(ColorSecondary).Bold(true).Render(" [6] Git Version Control & Workspace Status") + "\n")
-	gitCheck := exec.Command("git", "rev-parse", "--is-inside-work-tree")
-	if out, err := gitCheck.Output(); err != nil || strings.TrimSpace(string(out)) != "true" {
+	out, err := doctorCommandOutput("git", "rev-parse", "--is-inside-work-tree")
+	if err != nil || strings.TrimSpace(string(out)) != "true" {
 		sb.WriteString(fmt.Sprintf("    %s Current directory is not a valid Git repository\n",
 			warnMark))
 	} else {
-		branchCmd := exec.Command("git", "branch", "--show-current")
-		branch, _ := branchCmd.Output()
+		branch, _ := doctorCommandOutput("git", "branch", "--show-current")
 		sb.WriteString(fmt.Sprintf("    %s Git status:    Inside a Git repository\n",
 			okMark))
 		sb.WriteString(fmt.Sprintf("    %s Active branch: %s\n",
 			okMark, strings.TrimSpace(string(branch))))
 
 		// Check dirty changes
-		statusCmd := exec.Command("git", "status", "--porcelain")
-		statusOut, _ := statusCmd.Output()
+		statusOut, _ := doctorCommandOutput("git", "status", "--porcelain")
 		lines := strings.Split(strings.TrimSpace(string(statusOut)), "\n")
 		dirtyCount := 0
 		if len(lines) > 0 && lines[0] != "" {
@@ -321,8 +340,7 @@ func RunDiagnostics() string {
 			sb.WriteString(fmt.Sprintf("    %s %-8s: %s (not installed or not in PATH)\n",
 				failMark, tool.Name, lipgloss.NewStyle().Foreground(ColorDanger).Render("Not found")))
 		} else {
-			vCmd := exec.Command(tool.CmdName, tool.Arg)
-			vOut, _ := vCmd.Output()
+			vOut, _ := doctorCommandOutput(tool.CmdName, tool.Arg)
 			vStr := strings.TrimSpace(string(vOut))
 			// Extract first line of version output
 			if idx := strings.Index(vStr, "\n"); idx != -1 {
@@ -364,4 +382,14 @@ func RunDiagnostics() string {
 		MarginBottom(1)
 
 	return cardStyle.Render(sb.String())
+}
+
+const doctorCmdTimeout = 2 * time.Second
+
+func doctorCommandOutput(name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), doctorCmdTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.WaitDelay = 200 * time.Millisecond
+	return cmd.Output()
 }
