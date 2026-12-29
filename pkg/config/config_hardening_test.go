@@ -2,8 +2,10 @@ package config
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 )
@@ -90,6 +92,188 @@ func TestResolveAPIKey_Precedence(t *testing.T) {
 	t.Setenv("GEMINI_API_KEY", "  spaced-key  ")
 	if got := LookupEnvAPIKey("gemini"); got != "spaced-key" {
 		t.Errorf("LookupEnvAPIKey should trim space, got %q", got)
+	}
+}
+
+func TestResolveAPIKey_WhitespaceOnlyFallsThrough(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "  env-openai-key  ")
+	t.Setenv("GEMINI_API_KEY", "\t")
+
+	if got := ResolveAPIKey("  flag-key  ", "openai", "file-openai"); got != "flag-key" {
+		t.Errorf("trimmed flag should win, got %q", got)
+	}
+	if got := ResolveAPIKey(" \t\n ", "openai", "  file-openai  "); got != "env-openai-key" {
+		t.Errorf("whitespace-only flag should fall through to trimmed env, got %q", got)
+	}
+
+	t.Setenv("OPENAI_API_KEY", "   ")
+	if got := ResolveAPIKey("", "openai", "  file-openai  "); got != "file-openai" {
+		t.Errorf("whitespace-only env should fall through to trimmed file key, got %q", got)
+	}
+	if got := ResolveAPIKey("\t", "openai", " \n "); got != "" {
+		t.Errorf("whitespace-only flag/env/file should resolve empty, got %q", got)
+	}
+	if got := LookupEnvAPIKey("gemini"); got != "" {
+		t.Errorf("whitespace-only GEMINI_API_KEY should be empty, got %q", got)
+	}
+	if got := ResolveAPIKey("", "gemini", "file-gemini"); got != "file-gemini" {
+		t.Errorf("whitespace-only gemini env should fall through to file, got %q", got)
+	}
+}
+
+func leftoverConfigTemps(t *testing.T, dir string) []string {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(dir, ".iroha-*.tmp"))
+	if err != nil {
+		t.Fatalf("glob temp files: %v", err)
+	}
+	return matches
+}
+
+func TestSaveConfig_AtomicOverwriteLeavesNoTempFiles(t *testing.T) {
+	tmpDir := t.TempDir()
+	helperSetHome(t, tmpDir)
+
+	path := filepath.Join(tmpDir, ".iroha.json")
+	if err := os.WriteFile(path, []byte(`{"provider":"glm","model":"glm-4","api_key":"old"}`), 0o644); err != nil {
+		t.Fatalf("seed config: %v", err)
+	}
+
+	if err := SaveConfig(&Config{Provider: "openai", Model: "gpt-4o", APIKey: "new-secret"}); err != nil {
+		t.Fatalf("SaveConfig: %v", err)
+	}
+
+	if leftovers := leftoverConfigTemps(t, tmpDir); len(leftovers) != 0 {
+		t.Errorf("atomic overwrite left temp files: %v", leftovers)
+	}
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Errorf("overwrite of looser file should keep 0600, got %04o", perm)
+	}
+
+	loaded, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if loaded.APIKey != "new-secret" || loaded.Provider != "openai" {
+		t.Errorf("overwritten config = %+v", loaded)
+	}
+}
+
+func TestWriteConfigFile_AtomicReplacePreservesMode(t *testing.T) {
+	tmpDir := t.TempDir()
+	path := filepath.Join(tmpDir, ".iroha.json")
+	if err := os.WriteFile(path, []byte(`{"api_key":"old"}`), 0o644); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	if err := writeConfigFile(path, []byte(`{"api_key":"replaced"}`)); err != nil {
+		t.Fatalf("writeConfigFile: %v", err)
+	}
+	if leftovers := leftoverConfigTemps(t, tmpDir); len(leftovers) != 0 {
+		t.Errorf("writeConfigFile left temp files: %v", leftovers)
+	}
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Errorf("replaced file mode = %04o, want 0600", perm)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if string(data) != `{"api_key":"replaced"}` {
+		t.Errorf("replaced content = %q", data)
+	}
+}
+
+func TestWriteConfigFile_RenameLeavesOriginalInodeIntact(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("inode replacement is a Unix rename property")
+	}
+
+	tmpDir := t.TempDir()
+	path := filepath.Join(tmpDir, ".iroha.json")
+	original := []byte(`{"api_key":"old"}`)
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	held, err := os.Open(path)
+	if err != nil {
+		t.Fatalf("open original: %v", err)
+	}
+	defer held.Close()
+
+	if err := writeConfigFile(path, []byte(`{"api_key":"replaced"}`)); err != nil {
+		t.Fatalf("writeConfigFile: %v", err)
+	}
+
+	if _, err := held.Seek(0, io.SeekStart); err != nil {
+		t.Fatalf("seek original inode: %v", err)
+	}
+	stillOld, err := io.ReadAll(held)
+	if err != nil {
+		t.Fatalf("read original inode: %v", err)
+	}
+	if string(stillOld) != string(original) {
+		t.Errorf("in-place overwrite mutated the original inode %q; atomic rename should leave it unchanged", stillOld)
+	}
+
+	replaced, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read replaced path: %v", err)
+	}
+	if string(replaced) != `{"api_key":"replaced"}` {
+		t.Errorf("path content = %q", replaced)
+	}
+}
+
+func TestSaveConfig_ConcurrentWritesLeaveNoTempFiles(t *testing.T) {
+	tmpDir := t.TempDir()
+	helperSetHome(t, tmpDir)
+
+	const goroutines = 8
+	var wg sync.WaitGroup
+	errCh := make(chan error, goroutines)
+	for i := 0; i < goroutines; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			errCh <- SaveConfig(&Config{
+				Provider: "gemini",
+				Model:    "gemini-2.5-flash",
+				APIKey:   "race-key",
+			})
+		}(i)
+	}
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		if err != nil {
+			t.Errorf("concurrent SaveConfig: %v", err)
+		}
+	}
+
+	if leftovers := leftoverConfigTemps(t, tmpDir); len(leftovers) != 0 {
+		t.Errorf("concurrent writes left temp files: %v", leftovers)
+	}
+	info, err := os.Stat(filepath.Join(tmpDir, ".iroha.json"))
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Errorf("concurrent save mode = %04o, want 0600", perm)
+	}
+	if _, err := LoadConfig(); err != nil {
+		t.Fatalf("LoadConfig after concurrent writes: %v", err)
 	}
 }
 
