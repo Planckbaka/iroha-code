@@ -138,6 +138,32 @@ func TestRunConfigWizard(t *testing.T) {
 		}
 	})
 
+	t.Run("SelectGemini", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		t.Setenv("HOME", tmpDir)
+
+		input := "e\ngemini-2.5-flash\ngemini-key\n\n\n"
+		cfg, err := runWizardWithInput(t, input)
+		if err != nil {
+			t.Fatalf("RunConfigWizard returned error: %v", err)
+		}
+		if cfg.Provider != "gemini" {
+			t.Errorf("expected provider 'gemini', got %q", cfg.Provider)
+		}
+		if cfg.Model != "gemini-2.5-flash" {
+			t.Errorf("expected model 'gemini-2.5-flash', got %q", cfg.Model)
+		}
+		if cfg.APIKey != "gemini-key" {
+			t.Errorf("expected apiKey 'gemini-key', got %q", cfg.APIKey)
+		}
+		if cfg.BaseURL != "https://generativelanguage.googleapis.com" {
+			t.Errorf("expected gemini default baseURL, got %q", cfg.BaseURL)
+		}
+		if cfg.APIFormat != "" {
+			t.Errorf("expected empty apiFormat for gemini, got %q", cfg.APIFormat)
+		}
+	})
+
 	t.Run("SelectGLM_Explicit", func(t *testing.T) {
 		tmpDir := t.TempDir()
 		t.Setenv("HOME", tmpDir)
