@@ -103,7 +103,7 @@ func parseCLI(args []string, usageOut io.Writer) (cliConfig, error) {
 	printShort := fs.Bool("P", false, "Same as --print (headless). Not -p plan mode")
 	outputFormat := fs.String("output-format", "text", "Headless stdout format with --print: text or json")
 	showVersion := fs.Bool("version", false, "Print the build version and exit")
-	strictSandbox := fs.Bool("strict-sandbox", false, "Fail closed when the OS sandbox helper is missing")
+	strictSandbox := fs.Bool("strict-sandbox", false, "Fail closed for shell tool execution when the OS sandbox helper is missing; does not yet sandbox MCP servers, LSP servers, or external hooks")
 	timeout := fs.Duration("timeout", 0, "Headless run timeout with --print (0 means no timeout)")
 	maxTurns := fs.Int("max-turns", 0, "Headless max model turns with --print (0 means unlimited)")
 
@@ -340,9 +340,10 @@ Headless execution budgets (require --print / -P):
   --max-turns <n>        stop after n model turns (0 = unlimited)
 Negative --timeout or --max-turns values are rejected.
 
---strict-sandbox fails closed when the OS sandbox helper (bwrap on Linux,
-sandbox-exec on macOS) is missing. The default is false, which keeps the
-historical unsandboxed fallback.
+--strict-sandbox currently governs shell tool execution. It fails closed when
+the OS sandbox helper (bwrap on Linux, sandbox-exec on macOS) is missing.
+It does not yet sandbox MCP servers, LSP servers, or external hooks.
+The default is false, which keeps the historical unsandboxed fallback.
 
 In print mode, tool calls that still need approval are denied.
 Use --yes / -y for auto mode, or --plan / -p for read-only mode.

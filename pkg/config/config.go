@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -54,6 +55,7 @@ func LookupEnvAPIKey(provider string) string {
 
 // ResolveAPIKey returns the first non-empty API key using runtime precedence:
 // explicit flag, then the provider environment variable, then the config file.
+// Whitespace-only values are treated as empty so precedence falls through.
 func ResolveAPIKey(explicit, provider, fileKey string) string {
 	if key := strings.TrimSpace(explicit); key != "" {
 		return key
@@ -61,7 +63,7 @@ func ResolveAPIKey(explicit, provider, fileKey string) string {
 	if key := LookupEnvAPIKey(provider); key != "" {
 		return key
 	}
-	return fileKey
+	return strings.TrimSpace(fileKey)
 }
 
 // inferProviderFromModel maps a model name to a provider for legacy configs
@@ -88,11 +90,57 @@ func inferProviderFromModel(model string) string {
 }
 
 func writeConfigFile(path string, data []byte) error {
-	if err := os.WriteFile(path, data, configFileMode); err != nil {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".iroha-*.tmp")
+	if err != nil {
 		return err
 	}
-	// WriteFile keeps the existing mode when the file already exists, so
-	// always tighten permissions after a successful write.
+	tmpPath := tmp.Name()
+	replaced := false
+	defer func() {
+		if !replaced {
+			_ = tmp.Close()
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if err := chmodOpenConfigFile(tmp); err != nil {
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	replaced = true
+	// Rename installs the temp inode, which is already 0600. Chmod again so
+	// an overwrite cannot keep a looser destination mode on platforms where
+	// replace semantics differ.
+	return chmodConfigFile(path)
+}
+
+// chmodOpenConfigFile sets 0600 on an open temp file. Windows does not use Unix
+// permission bits, so Chmod is skipped there.
+func chmodOpenConfigFile(f *os.File) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	return f.Chmod(configFileMode)
+}
+
+// chmodConfigFile sets 0600 on Unix. Windows does not use Unix permission bits,
+// so Chmod is skipped there.
+func chmodConfigFile(path string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
 	return os.Chmod(path, configFileMode)
 }
 

@@ -21,7 +21,8 @@ Configuration management: loading from `~/.iroha.json`, saving, provider default
 - API format support: `openai` and `anthropic` protocols per provider
 - Wizard masks API key display (shows first 4 + "...." + last 4 chars)
 - File permissions set to `0600` for security on create and overwrite
-- `LookupEnvAPIKey` / `ResolveAPIKey` apply flag > env > config-file key precedence
+- `writeConfigFile` writes atomically via a same-directory temp file, `Sync`, and `Rename`
+- `LookupEnvAPIKey` / `ResolveAPIKey` apply flag > env > config-file key precedence; whitespace-only values are treated as empty
 - `EstimateCost` uses model-specific pricing with 85/15 input/output ratio heuristic
 - Cost estimation supports models: glm-4-flash (free), glm-4-plus, gpt-4o, claude-3.5-sonnet, deepseek-chat, etc.
 

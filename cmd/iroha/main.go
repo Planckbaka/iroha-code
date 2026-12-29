@@ -214,17 +214,11 @@ func resolveRuntimeConfig(cfg cliConfig, loaded *config.Config) (provider, model
 		baseURL = config.DefaultProviderConfig(provider).BaseURL
 	}
 
+	explicitKey := ""
 	if cfg.Set["apikey"] {
-		apiKey = cfg.APIKey
-	} else {
-		defCfg := config.DefaultProviderConfig(provider)
-		envKey := os.Getenv(defCfg.EnvKey)
-		if envKey != "" {
-			apiKey = envKey
-		} else if loaded.APIKey != "" {
-			apiKey = loaded.APIKey
-		}
+		explicitKey = cfg.APIKey
 	}
+	apiKey = config.ResolveAPIKey(explicitKey, provider, loaded.APIKey)
 
 	if cfg.Set["api-format"] {
 		apiFormat = cfg.APIFormat

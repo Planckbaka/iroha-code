@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Planckbaka/iroha-code/pkg/agent"
+	"github.com/Planckbaka/iroha-code/pkg/config"
 )
 
 func TestParsePlanFlagIsNotPrint(t *testing.T) {
@@ -141,6 +142,15 @@ func TestHelpDocumentsPrintNotOutOfScope(t *testing.T) {
 		if !strings.Contains(usage, want) {
 			t.Errorf("usage missing %q", want)
 		}
+	}
+	lower := strings.ToLower(usage)
+	for _, want := range []string{"shell", "mcp", "lsp", "hook"} {
+		if !strings.Contains(lower, want) {
+			t.Errorf("strict-sandbox help should mention %q so the current scope is explicit", want)
+		}
+	}
+	if !strings.Contains(lower, "shell tool") && !strings.Contains(lower, "shell tools") {
+		t.Error("strict-sandbox help should state that it currently governs shell tool execution")
 	}
 }
 
@@ -496,6 +506,103 @@ func captureStd(t *testing.T, fn func() int) (int, string, string) {
 		t.Fatal(err)
 	}
 	return code, string(outBytes), string(errBytes)
+}
+
+func TestResolveRuntimeConfigAPIKeyPrecedence(t *testing.T) {
+	t.Setenv("GEMINI_API_KEY", "env-gemini-key")
+	t.Setenv("OPENAI_API_KEY", "env-openai-key")
+	t.Setenv("ZHIPU_API_KEY", "env-glm-key")
+
+	loaded := &config.Config{Provider: "gemini", APIKey: "file-gemini-key"}
+
+	_, model, key, baseURL, _, _ := resolveRuntimeConfig(cliConfig{
+		Provider: "gemini",
+		APIKey:   "flag-gemini-key",
+		Set:      map[string]bool{"provider": true, "apikey": true},
+	}, loaded)
+	if key != "flag-gemini-key" {
+		t.Errorf("flag should win, got %q", key)
+	}
+	if model != "gemini-2.5-flash" {
+		t.Errorf("gemini default model = %q, want gemini-2.5-flash", model)
+	}
+	if baseURL != "https://generativelanguage.googleapis.com" {
+		t.Errorf("gemini default base URL = %q", baseURL)
+	}
+
+	_, _, key, _, _, _ = resolveRuntimeConfig(cliConfig{
+		Provider: "gemini",
+		Set:      map[string]bool{"provider": true},
+	}, loaded)
+	if key != "env-gemini-key" {
+		t.Errorf("env should override file key, got %q", key)
+	}
+
+	t.Setenv("GEMINI_API_KEY", "")
+	_, _, key, _, _, _ = resolveRuntimeConfig(cliConfig{
+		Provider: "gemini",
+		Set:      map[string]bool{"provider": true},
+	}, loaded)
+	if key != "file-gemini-key" {
+		t.Errorf("file key should be used when env is empty, got %q", key)
+	}
+
+	_, _, key, _, _, _ = resolveRuntimeConfig(cliConfig{
+		Provider: "gemini",
+		APIKey:   "  \t ",
+		Set:      map[string]bool{"provider": true, "apikey": true},
+	}, loaded)
+	if key != "file-gemini-key" {
+		t.Errorf("whitespace-only flag should fall through, got %q", key)
+	}
+
+	t.Setenv("GEMINI_API_KEY", "   ")
+	loaded.APIKey = "  file-gemini-key  "
+	_, _, key, _, _, _ = resolveRuntimeConfig(cliConfig{
+		Provider: "gemini",
+		Set:      map[string]bool{"provider": true},
+	}, loaded)
+	if key != "file-gemini-key" {
+		t.Errorf("whitespace-only env should fall through to trimmed file key, got %q", key)
+	}
+
+	loaded.APIKey = " \n "
+	_, _, key, _, _, _ = resolveRuntimeConfig(cliConfig{
+		Provider: "gemini",
+		Set:      map[string]bool{"provider": true},
+	}, loaded)
+	if key != "" {
+		t.Errorf("whitespace-only file key should resolve empty, got %q", key)
+	}
+
+	_, _, key, _, _, _ = resolveRuntimeConfig(cliConfig{
+		Provider: "openai",
+		Set:      map[string]bool{"provider": true},
+	}, &config.Config{APIKey: "file-openai"})
+	if key != "env-openai-key" {
+		t.Errorf("openai env key = %q, want env-openai-key", key)
+	}
+}
+
+func TestHelpDocumentsStrictSandboxShellScope(t *testing.T) {
+	var buf bytes.Buffer
+	_, err := parseCLI([]string{"-h"}, &buf)
+	if !errors.Is(err, flag.ErrHelp) {
+		t.Fatalf("err = %v", err)
+	}
+	usage := buf.String()
+	lower := strings.ToLower(usage)
+	if !strings.Contains(usage, "--strict-sandbox") {
+		t.Fatal("usage missing --strict-sandbox")
+	}
+	for _, want := range []string{"shell tool", "mcp", "lsp", "hook"} {
+		if !strings.Contains(lower, want) {
+			t.Errorf("strict-sandbox help missing %q", want)
+		}
+	}
+	if !strings.Contains(lower, "does not") && !strings.Contains(lower, "not yet") {
+		t.Error("strict-sandbox help should say MCP/LSP/hooks are not yet sandboxed")
+	}
 }
 
 func TestParseBudgetAndStrictSandboxFlags(t *testing.T) {
