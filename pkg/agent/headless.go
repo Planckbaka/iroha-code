@@ -88,6 +88,10 @@ var ansiPattern = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 // race on those channels.
 var headlessRunMu sync.Mutex
 
+// errHeadlessTimeout is the cause attached to a headless Timeout budget.
+// Upstream caller deadlines keep context.DeadlineExceeded as their cause.
+var errHeadlessTimeout = errors.New("headless: timeout")
+
 // errHeadlessMaxTurns is returned when MaxTurns is exceeded.
 type errHeadlessMaxTurns struct {
 	limit int
@@ -118,11 +122,11 @@ func RunHeadless(ctx context.Context, r HeadlessRunner, req HeadlessRequest) (He
 	}
 	if r == nil {
 		err := fmt.Errorf("headless: nil runner")
-		return finishHeadlessResult(HeadlessResult{Type: "result", SessionID: req.SessionID}, start, err), err
+		return finishHeadlessResult(HeadlessResult{Type: "result", SessionID: req.SessionID}, start, err, false), err
 	}
 	if strings.TrimSpace(req.Prompt) == "" {
 		err := fmt.Errorf("headless: prompt is required")
-		return finishHeadlessResult(HeadlessResult{Type: "result", SessionID: req.SessionID}, start, err), err
+		return finishHeadlessResult(HeadlessResult{Type: "result", SessionID: req.SessionID}, start, err, false), err
 	}
 	if req.UserID == "" {
 		req.UserID = DefaultUserID
@@ -139,7 +143,7 @@ func RunHeadless(ctx context.Context, r HeadlessRunner, req HeadlessRequest) (He
 	defer runCancel()
 	if req.Timeout > 0 {
 		var timeoutCancel context.CancelFunc
-		runCtx, timeoutCancel = context.WithTimeout(runCtx, req.Timeout)
+		runCtx, timeoutCancel = context.WithTimeoutCause(runCtx, req.Timeout, errHeadlessTimeout)
 		defer timeoutCancel()
 	}
 
@@ -213,29 +217,37 @@ func RunHeadless(ctx context.Context, r HeadlessRunner, req HeadlessRequest) (He
 	err := runErr
 	errMu.Unlock()
 
+	turns.finish()
 	if exceeded, seen := turns.exceeded(); exceeded {
 		err = errHeadlessMaxTurns{limit: req.MaxTurns, seen: seen}
-	} else if err != nil && runCtx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
-		// Prefer the budget/parent context error over a generic cancel from
-		// a runner that only observed the derived context.
-		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-			err = runCtx.Err()
+	} else if err == nil || isHeadlessContextError(err) {
+		// CustomRunner reports cancel/timeout by calling onDone without
+		// onError. A finished signal with a dead context is still a failure.
+		// Keep a real runner/model error even if the context also ended.
+		if ctxErr := runCtx.Err(); ctxErr != nil {
+			err = ctxErr
 		}
 	}
+
+	timedOut := req.Timeout > 0 && errors.Is(context.Cause(runCtx), errHeadlessTimeout)
 
 	res.Result = collector.text()
 	res.Model = r.ModelName()
 	res.Tokens = r.GetTokenUsage()
 	res.PermissionMode = string(GlobalPermissionManager.GetMode())
 	res.CostUSD = config.EstimateCost(res.Model, res.Tokens)
-	res = finishHeadlessResult(res, start, err)
+	res = finishHeadlessResult(res, start, err, timedOut)
 	if err != nil {
 		return res, err
 	}
 	return res, nil
 }
 
-func finishHeadlessResult(res HeadlessResult, start time.Time, err error) HeadlessResult {
+func isHeadlessContextError(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errHeadlessTimeout)
+}
+
+func finishHeadlessResult(res HeadlessResult, start time.Time, err error, timedOut bool) HeadlessResult {
 	if res.Type == "" {
 		res.Type = "result"
 	}
@@ -248,7 +260,7 @@ func finishHeadlessResult(res HeadlessResult, start time.Time, err error) Headle
 	}
 	res.IsError = true
 	res.Error = err.Error()
-	if errors.Is(err, context.DeadlineExceeded) {
+	if timedOut {
 		res.Status = headlessStatusTimeout
 		return res
 	}
@@ -299,19 +311,64 @@ func (c *assistantCollector) text() string {
 }
 
 // headlessTurnCounter counts completed model turns for MaxTurns enforcement.
+// A turn completes on TurnComplete. Non-partial FunctionCall/text events are
+// held until TurnComplete so OpenAI/Anthropic streams are not double-counted.
+// If a provider never sets TurnComplete, a pending non-partial response is
+// closed by the next tool result or by finish().
 type headlessTurnCounter struct {
-	mu    sync.Mutex
-	limit int
-	seen  int
-	hit   bool
+	mu      sync.Mutex
+	limit   int
+	seen    int
+	hit     bool
+	pending bool
 }
 
 func (c *headlessTurnCounter) observe(ev *session.Event) bool {
-	if c.limit <= 0 || !isHeadlessTurn(ev) {
+	if c.limit <= 0 {
 		return false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if !c.completeTurnLocked(ev) {
+		return false
+	}
+	return c.recordTurnLocked()
+}
+
+func (c *headlessTurnCounter) finish() {
+	if c.limit <= 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.pending {
+		c.pending = false
+		c.recordTurnLocked()
+	}
+}
+
+func (c *headlessTurnCounter) completeTurnLocked(ev *session.Event) bool {
+	if ev == nil || ev.LLMResponse.Partial {
+		return false
+	}
+	if ev.LLMResponse.TurnComplete {
+		c.pending = false
+		return true
+	}
+	if isHeadlessFunctionResponse(ev) {
+		if c.pending {
+			c.pending = false
+			return true
+		}
+		return false
+	}
+	if isHeadlessModelOutput(ev) {
+		c.pending = true
+	}
+	return false
+}
+
+func (c *headlessTurnCounter) recordTurnLocked() bool {
 	c.seen++
 	if c.seen > c.limit {
 		c.hit = true
@@ -326,38 +383,37 @@ func (c *headlessTurnCounter) exceeded() (bool, int) {
 	return c.hit, c.seen
 }
 
-// isHeadlessTurn reports whether ev completes one model turn. Streaming
-// partials and tool-result events are not turns.
-func isHeadlessTurn(ev *session.Event) bool {
-	if ev == nil || ev.LLMResponse.Partial {
+func isHeadlessFunctionResponse(ev *session.Event) bool {
+	if ev == nil || ev.LLMResponse.Content == nil {
 		return false
 	}
-	content := ev.LLMResponse.Content
-	if content == nil {
-		return ev.LLMResponse.TurnComplete
-	}
-	hasCall := false
 	hasResp := false
-	hasText := false
-	for _, part := range content.Parts {
+	hasCall := false
+	for _, part := range ev.LLMResponse.Content.Parts {
 		if part == nil {
 			continue
-		}
-		if part.FunctionCall != nil {
-			hasCall = true
 		}
 		if part.FunctionResponse != nil {
 			hasResp = true
 		}
-		if part.Text != "" {
-			hasText = true
+		if part.FunctionCall != nil {
+			hasCall = true
 		}
 	}
-	if hasResp && !hasCall {
+	return hasResp && !hasCall
+}
+
+func isHeadlessModelOutput(ev *session.Event) bool {
+	if ev == nil || ev.LLMResponse.Content == nil {
 		return false
 	}
-	if hasCall || ev.LLMResponse.TurnComplete || hasText {
-		return true
+	for _, part := range ev.LLMResponse.Content.Parts {
+		if part == nil {
+			continue
+		}
+		if part.FunctionCall != nil || part.Text != "" {
+			return true
+		}
 	}
 	return false
 }

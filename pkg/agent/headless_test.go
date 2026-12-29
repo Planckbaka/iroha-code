@@ -103,6 +103,94 @@ func completeTurnEvent(text string) *session.Event {
 	return ev
 }
 
+func functionCallEvent(name string) *session.Event {
+	ev := session.NewEventWithContext(context.Background(), "inv")
+	ev.LLMResponse = model.LLMResponse{
+		Content: &genai.Content{
+			Role: "model",
+			Parts: []*genai.Part{{
+				FunctionCall: &genai.FunctionCall{Name: name},
+			}},
+		},
+		Partial:      false,
+		TurnComplete: false,
+	}
+	return ev
+}
+
+func emptyTurnCompleteEvent() *session.Event {
+	ev := session.NewEventWithContext(context.Background(), "inv")
+	ev.LLMResponse = model.LLMResponse{
+		Content: &genai.Content{
+			Role:  "model",
+			Parts: []*genai.Part{{Text: ""}},
+		},
+		Partial:      false,
+		TurnComplete: true,
+	}
+	return ev
+}
+
+func functionResponseEvent(name string) *session.Event {
+	ev := session.NewEventWithContext(context.Background(), "inv")
+	ev.LLMResponse = model.LLMResponse{
+		Content: &genai.Content{
+			Role: "model",
+			Parts: []*genai.Part{{
+				FunctionResponse: &genai.FunctionResponse{Name: name},
+			}},
+		},
+		Partial:      false,
+		TurnComplete: false,
+	}
+	return ev
+}
+
+// cancelDoneHeadlessRunner mimics CustomRunner: cancel/timeout calls onDone only.
+type cancelDoneHeadlessRunner struct {
+	model string
+}
+
+func (f *cancelDoneHeadlessRunner) Execute(ctx context.Context, userID, sessionID, prompt string, onEvent func(*session.Event), onError func(error), onDone func()) {
+	<-ctx.Done()
+	onDone()
+}
+
+func (f *cancelDoneHeadlessRunner) ModelName() string  { return f.model }
+func (f *cancelDoneHeadlessRunner) GetTokenUsage() int { return 0 }
+
+// sequenceHeadlessRunner emits a fixed event sequence and stops if ctx ends.
+type sequenceHeadlessRunner struct {
+	model  string
+	events []*session.Event
+}
+
+func (f *sequenceHeadlessRunner) Execute(ctx context.Context, userID, sessionID, prompt string, onEvent func(*session.Event), onError func(error), onDone func()) {
+	for _, ev := range f.events {
+		if ctx.Err() != nil {
+			onDone()
+			return
+		}
+		onEvent(ev)
+	}
+	onDone()
+}
+
+func (f *sequenceHeadlessRunner) ModelName() string  { return f.model }
+func (f *sequenceHeadlessRunner) GetTokenUsage() int { return 0 }
+
+func streamingToolTurnEvents() []*session.Event {
+	return []*session.Event{
+		functionCallEvent("file_read"),
+		functionCallEvent("file_write"),
+		emptyTurnCompleteEvent(),
+		functionResponseEvent("file_read"),
+		functionResponseEvent("file_write"),
+		textEvent("done"),
+		emptyTurnCompleteEvent(),
+	}
+}
+
 // budgetHeadlessRunner is a deterministic fake used by budget and concurrency tests.
 type budgetHeadlessRunner struct {
 	model  string
@@ -554,6 +642,85 @@ func TestHeadlessJSONEnvelopeTimeout(t *testing.T) {
 	}
 	if got["is_error"] != true {
 		t.Errorf("is_error = %#v", got["is_error"])
+	}
+}
+
+func TestHeadlessTimeoutOnDoneOnly(t *testing.T) {
+	runner := &cancelDoneHeadlessRunner{model: "test"}
+	res, err := RunHeadless(context.Background(), runner, HeadlessRequest{
+		Prompt:    "hang",
+		SessionID: "sess-timeout-ondone",
+		Timeout:   40 * time.Millisecond,
+	})
+	if err == nil {
+		t.Fatal("expected timeout error")
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v, want deadline exceeded", err)
+	}
+	if res.Status != "timeout" {
+		t.Errorf("status = %q, want timeout", res.Status)
+	}
+	if !res.IsError {
+		t.Errorf("is_error = false, want true: %+v", res)
+	}
+}
+
+func TestHeadlessUpstreamDeadlineIsNotHeadlessTimeout(t *testing.T) {
+	runner := &cancelDoneHeadlessRunner{model: "test"}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	res, err := RunHeadless(ctx, runner, HeadlessRequest{
+		Prompt:    "hang",
+		SessionID: "sess-upstream-deadline",
+	})
+	if err == nil {
+		t.Fatal("expected deadline error")
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v, want deadline exceeded", err)
+	}
+	if res.Status != "error" {
+		t.Errorf("status = %q, want error for upstream deadline", res.Status)
+	}
+	if !res.IsError {
+		t.Errorf("is_error = false, want true: %+v", res)
+	}
+}
+
+func TestHeadlessMaxTurnsStreamingToolCalls(t *testing.T) {
+	events := streamingToolTurnEvents()
+
+	limited := &sequenceHeadlessRunner{model: "test", events: events}
+	res, err := RunHeadless(context.Background(), limited, HeadlessRequest{
+		Prompt:    "edit",
+		SessionID: "sess-stream-turns-1",
+		MaxTurns:  1,
+	})
+	if err == nil {
+		t.Fatal("MaxTurns=1 should reject a two-turn tool+answer sequence")
+	}
+	if !strings.Contains(err.Error(), "max turns exceeded") {
+		t.Fatalf("error = %v", err)
+	}
+	if res.Status != "error" || !res.IsError {
+		t.Errorf("result = %+v", res)
+	}
+
+	allowed := &sequenceHeadlessRunner{model: "test", events: events}
+	res, err = RunHeadless(context.Background(), allowed, HeadlessRequest{
+		Prompt:    "edit",
+		SessionID: "sess-stream-turns-2",
+		MaxTurns:  2,
+	})
+	if err != nil {
+		t.Fatalf("MaxTurns=2 should allow tool turn + final answer: %v", err)
+	}
+	if res.Status != "ok" || res.IsError {
+		t.Errorf("result = %+v", res)
+	}
+	if res.Result != "done" {
+		t.Errorf("result = %q, want done", res.Result)
 	}
 }
 
