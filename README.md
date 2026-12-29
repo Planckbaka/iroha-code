@@ -15,8 +15,8 @@
   <a href="https://github.com/Planckbaka/iroha-code/actions/workflows/ci.yml">
     <img src="https://github.com/Planckbaka/iroha-code/actions/workflows/ci.yml/badge.svg" alt="CI">
   </a>
-  <a href="https://github.com/Planckbaka/iroha-code/releases/tag/v0.1.0">
-    <img src="https://img.shields.io/badge/release-v0.1.0-blue" alt="v0.1.0">
+  <a href="https://github.com/Planckbaka/iroha-code/releases/tag/v0.2.0">
+    <img src="https://img.shields.io/badge/release-v0.2.0-blue" alt="v0.2.0">
   </a>
   <a href="https://go.dev/">
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go" alt="Go Version">
@@ -48,27 +48,23 @@ Go 1.26 or newer. The binary name comes from the `cmd/iroha` directory.
 go install github.com/Planckbaka/iroha-code/cmd/iroha@latest
 ```
 
-> **Version note:** `@latest`, `install.sh` (when Go is on `PATH`), and the v0.1.0 archives install **v0.1.0**. That build does not include `--print`, `iroha marketplace`, in-session `/model <name>`, `iroha version`, or `iroha update`. Those features are on `main` (`@main`) until the next release (`v0.2.0`). To build `main`:
->
-> ```bash
-> go install github.com/Planckbaka/iroha-code/cmd/iroha@main
-> ```
+> **Version note:** `@latest`, `install.sh`, and the v0.2.0 archives install **v0.2.0**, which includes `--print`, `iroha marketplace`, in-session `/model <name>`, `iroha version`, and `iroha update`. The older v0.1.0 archives do not.
 
 `go install` writes `iroha` to `$(go env GOBIN)`, or to `$(go env GOPATH)/bin` when `GOBIN` is empty.
 
-### GitHub Release v0.1.0
+### GitHub Release v0.2.0
 
-Release page: <https://github.com/Planckbaka/iroha-code/releases/tag/v0.1.0>
+Release page: <https://github.com/Planckbaka/iroha-code/releases/tag/v0.2.0>
 
 Each archive contains a binary named `iroha`. Assets:
 
 | File | Platform |
 | --- | --- |
-| [`iroha_0.1.0_darwin_amd64.tar.gz`](https://github.com/Planckbaka/iroha-code/releases/download/v0.1.0/iroha_0.1.0_darwin_amd64.tar.gz) | macOS amd64 |
-| [`iroha_0.1.0_darwin_arm64.tar.gz`](https://github.com/Planckbaka/iroha-code/releases/download/v0.1.0/iroha_0.1.0_darwin_arm64.tar.gz) | macOS arm64 |
-| [`iroha_0.1.0_linux_amd64.tar.gz`](https://github.com/Planckbaka/iroha-code/releases/download/v0.1.0/iroha_0.1.0_linux_amd64.tar.gz) | Linux amd64 |
-| [`iroha_0.1.0_linux_arm64.tar.gz`](https://github.com/Planckbaka/iroha-code/releases/download/v0.1.0/iroha_0.1.0_linux_arm64.tar.gz) | Linux arm64 |
-| [`checksums.txt`](https://github.com/Planckbaka/iroha-code/releases/download/v0.1.0/checksums.txt) | SHA256 checksums |
+| [`iroha_0.2.0_darwin_amd64.tar.gz`](https://github.com/Planckbaka/iroha-code/releases/download/v0.2.0/iroha_0.2.0_darwin_amd64.tar.gz) | macOS amd64 |
+| [`iroha_0.2.0_darwin_arm64.tar.gz`](https://github.com/Planckbaka/iroha-code/releases/download/v0.2.0/iroha_0.2.0_darwin_arm64.tar.gz) | macOS arm64 |
+| [`iroha_0.2.0_linux_amd64.tar.gz`](https://github.com/Planckbaka/iroha-code/releases/download/v0.2.0/iroha_0.2.0_linux_amd64.tar.gz) | Linux amd64 |
+| [`iroha_0.2.0_linux_arm64.tar.gz`](https://github.com/Planckbaka/iroha-code/releases/download/v0.2.0/iroha_0.2.0_linux_arm64.tar.gz) | Linux arm64 |
+| [`checksums.txt`](https://github.com/Planckbaka/iroha-code/releases/download/v0.2.0/checksums.txt) | SHA256 checksums |
 
 Later tags that match `v*` are built by [`.github/workflows/release.yml`](.github/workflows/release.yml) with [GoReleaser](.goreleaser.yml). The archive name pattern is `iroha_<version>_<os>_<arch>.tar.gz` for darwin/linux and amd64/arm64.
 
@@ -162,7 +158,7 @@ iroha update --check
 iroha update
 ```
 
-`go install github.com/Planckbaka/iroha-code/cmd/iroha@latest` currently installs the latest tagged version, v0.1.0. Use `@main` for the features described on this page. There is no Windows archive in `.goreleaser.yml`.
+`go install github.com/Planckbaka/iroha-code/cmd/iroha@latest` installs the latest tagged version, v0.2.0. A binary produced by `go install` prints `dev` for `iroha version`; the v0.2.0 release archives print `v0.2.0`. There is no Windows archive in `.goreleaser.yml`.
 
 ### Providers
 

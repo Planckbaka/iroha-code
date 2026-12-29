@@ -8,12 +8,12 @@
 #
 # When Go is missing, this downloads the latest GitHub Release asset
 # iroha_<version>_<os>_<arch>.tar.gz from Planckbaka/iroha-code.
-# v0.1.0 publishes these archives (binary name inside each archive: iroha):
-#   iroha_0.1.0_darwin_amd64.tar.gz
-#   iroha_0.1.0_darwin_arm64.tar.gz
-#   iroha_0.1.0_linux_amd64.tar.gz
-#   iroha_0.1.0_linux_arm64.tar.gz
-# https://github.com/Planckbaka/iroha-code/releases/tag/v0.1.0
+# Latest releases publish archives matching that pattern (binary name inside each archive: iroha):
+#   iroha_<version>_darwin_amd64.tar.gz
+#   iroha_<version>_darwin_arm64.tar.gz
+#   iroha_<version>_linux_amd64.tar.gz
+#   iroha_<version>_linux_arm64.tar.gz
+# https://github.com/Planckbaka/iroha-code/releases/latest
 # If no release exists, the script exits. It does not invent a version tag.
 
 set -eu

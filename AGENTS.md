@@ -3,7 +3,7 @@
 # iroha (go-claude)
 
 ## Purpose
-An interactive, terminal-native AI coding agent CLI (binary: `iroha`). Bridges Google Genkit / Google ADK for multi-provider LLM orchestration (Gemini, Claude, OpenAI, DeepSeek, GLM) with Charm's Bubble Tea TUI framework for the user interface. Features human-in-the-loop permission approvals, hook pipelines, cross-session persistent memory, structured task tracking, team coordination, MCP plugin routing, and autonomous execution modes. Designed as a Claude Code-inspired agent for the terminal.
+An interactive, terminal-native AI coding agent CLI (binary: `iroha`). Bridges Google Genkit / Google ADK for multi-provider LLM orchestration (Gemini, Claude, OpenAI, DeepSeek, GLM) with a custom Lipgloss/Glamour terminal UI. Features human-in-the-loop permission approvals, hook pipelines, cross-session persistent memory, structured task tracking, team coordination, MCP plugin routing, and autonomous execution modes. Designed as a Claude Code-inspired agent for the terminal.
 
 ## Key Files
 | File | Description |
@@ -53,7 +53,7 @@ An interactive, terminal-native AI coding agent CLI (binary: `iroha`). Bridges G
 - Standard Go layout: `cmd/` for binaries, `pkg/` for libraries
 - Google ADK (`google.golang.org/adk`) as agent framework
 - Firebase Genkit for Gemini/Claude SDK bridging and OpenTelemetry tracing
-- Charm stack (Bubble Tea, Lipgloss, Glamour) for TUI
+- Custom TUI with Lipgloss and Glamour
 - Three-level permission model: Default (confirm), Plan (read-only), Auto (silent)
 - Hook system: `PreToolUse`, `PostToolUse`, `SessionStart` lifecycle hooks
 

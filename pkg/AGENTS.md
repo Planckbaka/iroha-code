@@ -12,7 +12,7 @@ Core packages for the go-claude application, providing the agent runtime, LLM ad
 | `agent/` | Agent runtime: execution loop, 30+ tool dispatchers, git/LLM/MCP/subagent integration, session management, hooks, permissions, memory, task DAG, team orchestration, and background tasks (see `agent/AGENTS.md`) |
 | `config/` | Application configuration loading, provider defaults, cost estimation, and interactive setup wizard (see `config/AGENTS.md`) |
 | `llm/` | LLM provider adapters (OpenAI-compatible, Anthropic, Genkit/GLM) with retry logic and debug logging (see `llm/AGENTS.md`) |
-| `tui/` | Bubble Tea terminal UI: chat view, input handling, status display, slash commands, theming, rendering, and doctor diagnostics (see `tui/AGENTS.md`) |
+| `tui/` | Custom Lipgloss/Glamour terminal UI: chat view, input handling, status display, slash commands, theming, rendering, and doctor diagnostics (see `tui/AGENTS.md`) |
 | `marketplace/` | Plugin and skill registry client: list, search, install, and uninstall into the directories the agent already scans (see `marketplace/AGENTS.md`) |
 | `version/` | Build version string set by GoReleaser ldflags (see `version/AGENTS.md`) |
 | `update/` | GitHub Release self-update: asset name, checksum, and binary replace (see `update/AGENTS.md`) |

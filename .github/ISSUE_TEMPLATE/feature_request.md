@@ -18,7 +18,7 @@ assignees: ''
 描述您考虑过哪些其他的解决方案或临时变通方法。
 
 ## 🎨 界面设想（适用于 TUI 改进）
-如果您对 Bubble Tea 的 TUI 界面改进有想法，可以用文字、草图或 Markdown 表格列出设计排版结构：
+如果您对自绘 Lipgloss/Glamour TUI 界面改进有想法，可以用文字、草图或 Markdown 表格列出设计排版结构：
 ```
 +------------------------------------+
 |  [Iroha CLI UI Layout Sketch]      |
