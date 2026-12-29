@@ -25,6 +25,19 @@ const (
 type Source struct {
 	Location string
 	Client   *http.Client
+	// AllowInsecureHTTP permits plaintext http:// registry URLs that are not
+	// loopback. Tests may also rely on the default loopback exception.
+	AllowInsecureHTTP bool
+}
+
+// InstallOptions controls integrity and transport checks during Install.
+type InstallOptions struct {
+	// AllowUnverified permits remote files that omit a sha256 digest.
+	// Digests that are present are still verified.
+	AllowUnverified bool
+	// AllowInsecureHTTP permits plaintext http:// registry URLs that are not
+	// loopback addresses.
+	AllowInsecureHTTP bool
 }
 
 // Layout selects the user home and project root used for install paths.
@@ -41,6 +54,7 @@ type InstallRequest struct {
 	Scope    string
 	Registry Source
 	Layout   Layout
+	Options  InstallOptions
 }
 
 // Installed is one marketplace-managed directory.
@@ -82,7 +96,11 @@ func Install(ctx context.Context, req InstallRequest) (Installed, error) {
 	if err != nil {
 		return Installed{}, err
 	}
-	reg, err := Open(ctx, req.Registry)
+	src := req.Registry
+	if req.Options.AllowInsecureHTTP {
+		src.AllowInsecureHTTP = true
+	}
+	reg, err := Open(ctx, src)
 	if err != nil {
 		return Installed{}, err
 	}
@@ -130,11 +148,12 @@ func Install(ctx context.Context, req InstallRequest) (Installed, error) {
 		if err != nil {
 			return Installed{}, err
 		}
-		body, err := readEntryFile(ctx, req.Registry, entry.ID, f)
+		body, err := readEntryFile(ctx, src, entry.ID, f)
 		if err != nil {
 			return Installed{}, err
 		}
-		if err := verifySHA256(f.SHA256, body); err != nil {
+		requireHash := isHTTP(src.Location) && !req.Options.AllowUnverified
+		if err := verifySHA256(f.SHA256, body, requireHash); err != nil {
 			return Installed{}, fmt.Errorf("%s: %w", rel, err)
 		}
 		target := filepath.Join(stage, rel)
@@ -163,7 +182,7 @@ func Install(ctx context.Context, req InstallRequest) (Installed, error) {
 		Scope:    scope,
 		Path:     dest,
 		Files:    files,
-		Registry: req.Registry.Location,
+		Registry: src.Location,
 	}
 	if managed >= 0 {
 		lock.Installed[managed] = rec
@@ -435,8 +454,11 @@ func validatePluginDir(stage string, entry *Entry) error {
 	return nil
 }
 
-func verifySHA256(want string, body []byte) error {
-	if want == "" {
+func verifySHA256(want string, body []byte, require bool) error {
+	if strings.TrimSpace(want) == "" {
+		if require {
+			return fmt.Errorf("missing sha256 checksum")
+		}
 		return nil
 	}
 	sum := sha256.Sum256(body)
@@ -451,6 +473,9 @@ func readRegistry(ctx context.Context, src Source) ([]byte, error) {
 		return nil, fmt.Errorf("registry location is empty")
 	}
 	if isHTTP(src.Location) {
+		if err := requireSecureRegistryURL(src.Location, src.AllowInsecureHTTP); err != nil {
+			return nil, err
+		}
 		return httpGet(ctx, src.client(), src.Location, maxRegistryBytes)
 	}
 	if u, err := url.Parse(src.Location); err == nil && u.Scheme != "" && u.Scheme != "file" {
@@ -467,6 +492,9 @@ func readEntryFile(ctx context.Context, src Source, id string, file RegistryFile
 	if isHTTP(src.Location) {
 		fileURL, err := entryFileURL(src.Location, id, rel, file.URL)
 		if err != nil {
+			return nil, err
+		}
+		if err := requireSecureRegistryURL(fileURL, src.AllowInsecureHTTP); err != nil {
 			return nil, err
 		}
 		return httpGet(ctx, src.client(), fileURL, maxFileBytes)
@@ -521,15 +549,76 @@ func sameOrigin(a, b *url.URL) bool {
 }
 
 func withinDir(base, target string) error {
-	absTarget, err := filepath.Abs(target)
+	realBase, err := resolvePath(base)
 	if err != nil {
 		return err
 	}
-	rel, err := filepath.Rel(base, absTarget)
+	realTarget, err := resolvePath(target)
+	if err != nil {
+		return fmt.Errorf("file %s is outside the registry origin", target)
+	}
+	rel, err := filepath.Rel(realBase, realTarget)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return fmt.Errorf("file %s is outside the registry origin", target)
 	}
 	return nil
+}
+
+// resolvePath returns an absolute path with symlinks evaluated. If the final
+// path does not exist, the nearest existing ancestor is resolved and the
+// missing suffix is appended so a parent symlink cannot escape the root.
+func resolvePath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err == nil {
+		return resolved, nil
+	}
+
+	parent := abs
+	var missing []string
+	for {
+		next := filepath.Dir(parent)
+		if next == parent {
+			return "", err
+		}
+		missing = append([]string{filepath.Base(parent)}, missing...)
+		parent = next
+		resolved, evalErr := filepath.EvalSymlinks(parent)
+		if evalErr == nil {
+			parts := append([]string{resolved}, missing...)
+			return filepath.Join(parts...), nil
+		}
+	}
+}
+
+func requireSecureRegistryURL(location string, allowInsecure bool) error {
+	u, err := url.Parse(location)
+	if err != nil {
+		return fmt.Errorf("parse registry URL: %w", err)
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return nil
+	case "http":
+		if allowInsecure || isLoopbackHost(u.Hostname()) {
+			return nil
+		}
+		return fmt.Errorf("registry URL %q must use https; plaintext http is allowed only for loopback or AllowInsecureHTTP", location)
+	default:
+		return nil
+	}
+}
+
+func isLoopbackHost(host string) bool {
+	switch strings.ToLower(strings.TrimSpace(host)) {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	default:
+		return false
+	}
 }
 
 func isHTTP(location string) bool {

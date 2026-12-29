@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -194,7 +195,7 @@ func TestInstallRejectsBadPayload(t *testing.T) {
 
 func TestInstallFromHTTPRegistry(t *testing.T) {
 	regDir := t.TempDir()
-	writeFixtureRegistry(t, regDir)
+	writeHashedFixtureRegistry(t, regDir)
 	srv := httptest.NewServer(http.FileServer(http.Dir(regDir)))
 	t.Cleanup(srv.Close)
 
@@ -251,7 +252,7 @@ func TestInstallRejectsCrossOriginFileURL(t *testing.T) {
 
 func TestInstallRejectsRedirectOffOrigin(t *testing.T) {
 	regDir := t.TempDir()
-	writeFixtureRegistry(t, regDir)
+	writeHashedFixtureRegistry(t, regDir)
 	files := http.FileServer(http.Dir(regDir))
 	other := httptest.NewServer(files)
 	t.Cleanup(other.Close)
@@ -276,7 +277,385 @@ func TestInstallRejectsRedirectOffOrigin(t *testing.T) {
 	}
 }
 
+func TestInstallRejectsMissingSHA256OnRemote(t *testing.T) {
+	regDir := t.TempDir()
+	writeUnhashedFixtureRegistry(t, regDir)
+	srv := httptest.NewServer(http.FileServer(http.Dir(regDir)))
+	t.Cleanup(srv.Close)
+
+	home := t.TempDir()
+	_, err := Install(context.Background(), InstallRequest{
+		ID:       "hello-skill",
+		Scope:    ScopeUser,
+		Registry: Source{Location: srv.URL + "/registry.json"},
+		Layout:   Layout{Home: home, Project: t.TempDir()},
+	})
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "sha256") {
+		t.Fatalf("expected missing sha256 error, got %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(home, ".iroha", "skills", "hello-skill")); !os.IsNotExist(statErr) {
+		t.Fatalf("failed install left a directory: %v", statErr)
+	}
+}
+
+func TestInstallAllowUnverifiedBypassesMissingSHA256(t *testing.T) {
+	regDir := t.TempDir()
+	writeUnhashedFixtureRegistry(t, regDir)
+	srv := httptest.NewServer(http.FileServer(http.Dir(regDir)))
+	t.Cleanup(srv.Close)
+
+	home := t.TempDir()
+	installed, err := Install(context.Background(), InstallRequest{
+		ID:       "hello-skill",
+		Scope:    ScopeUser,
+		Registry: Source{Location: srv.URL + "/registry.json"},
+		Layout:   Layout{Home: home, Project: t.TempDir()},
+		Options:  InstallOptions{AllowUnverified: true},
+	})
+	if err != nil {
+		t.Fatalf("AllowUnverified install: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(installed.Path, "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInstallStillVerifiesPresentSHA256WhenUnverifiedAllowed(t *testing.T) {
+	regDir := t.TempDir()
+	writeHashedFixtureRegistry(t, regDir)
+	raw, err := os.ReadFile(filepath.Join(regDir, "registry.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := sha256.Sum256([]byte("Say hello.\n"))
+	raw = []byte(strings.Replace(string(raw), hex.EncodeToString(good[:]), strings.Repeat("cd", 32), 1))
+	if err := os.WriteFile(filepath.Join(regDir, "registry.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.FileServer(http.Dir(regDir)))
+	t.Cleanup(srv.Close)
+
+	_, err = Install(context.Background(), InstallRequest{
+		ID:       "hello-skill",
+		Scope:    ScopeUser,
+		Registry: Source{Location: srv.URL + "/registry.json"},
+		Layout:   Layout{Home: t.TempDir(), Project: t.TempDir()},
+		Options:  InstallOptions{AllowUnverified: true},
+	})
+	if err == nil || !strings.Contains(err.Error(), "sha256") {
+		t.Fatalf("expected sha256 mismatch, got %v", err)
+	}
+}
+
+func TestLocalInstallAllowsMissingSHA256(t *testing.T) {
+	regDir := t.TempDir()
+	writeUnhashedFixtureRegistry(t, regDir)
+	home := t.TempDir()
+	if _, err := Install(context.Background(), InstallRequest{
+		ID:       "hello-skill",
+		Scope:    ScopeUser,
+		Registry: Source{Location: filepath.Join(regDir, "registry.json")},
+		Layout:   Layout{Home: home, Project: t.TempDir()},
+	}); err != nil {
+		t.Fatalf("local install without sha256: %v", err)
+	}
+}
+
+func TestOpenRejectsPlaintextHTTPRegistry(t *testing.T) {
+	_, err := Open(context.Background(), Source{Location: "http://example.com/registry.json"})
+	if err == nil {
+		t.Fatal("expected plaintext http registry to be rejected")
+	}
+	msg := strings.ToLower(err.Error())
+	if !strings.Contains(msg, "https") && !strings.Contains(msg, "http") {
+		t.Fatalf("expected https/http error, got %v", err)
+	}
+}
+
+func TestOpenAllowsLoopbackHTTPRegistry(t *testing.T) {
+	regDir := t.TempDir()
+	writeFixtureRegistry(t, regDir)
+	srv := httptest.NewServer(http.FileServer(http.Dir(regDir)))
+	t.Cleanup(srv.Close)
+
+	reg, err := Open(context.Background(), Source{Location: srv.URL + "/registry.json"})
+	if err != nil {
+		t.Fatalf("loopback http registry: %v", err)
+	}
+	if _, err := reg.Find("hello-skill"); err != nil {
+		t.Fatal(err)
+	}
+
+	localhostURL := strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)
+	if localhostURL == srv.URL {
+		t.Skip("httptest URL is not 127.0.0.1")
+	}
+	if _, err := Open(context.Background(), Source{Location: localhostURL + "/registry.json"}); err != nil {
+		t.Fatalf("localhost http registry: %v", err)
+	}
+}
+
+func TestOpenAllowInsecureHTTPBypassesPlaintextRejection(t *testing.T) {
+	regDir := t.TempDir()
+	writeFixtureRegistry(t, regDir)
+	payload, err := os.ReadFile(filepath.Join(regDir, "registry.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Host != "example.com" {
+			t.Fatalf("unexpected host %s", req.URL.Host)
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(string(payload))),
+			Header:     make(http.Header),
+			Request:    req,
+		}, nil
+	})}
+
+	_, err = Open(context.Background(), Source{
+		Location: "http://example.com/registry.json",
+		Client:   client,
+	})
+	if err == nil {
+		t.Fatal("expected default rejection of http://example.com")
+	}
+
+	reg, err := Open(context.Background(), Source{
+		Location:          "http://example.com/registry.json",
+		Client:            client,
+		AllowInsecureHTTP: true,
+	})
+	if err != nil {
+		t.Fatalf("AllowInsecureHTTP open: %v", err)
+	}
+	if _, err := reg.Find("hello-skill"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInstallRejectsPlaintextHTTPRegistry(t *testing.T) {
+	_, err := Install(context.Background(), InstallRequest{
+		ID:       "hello-skill",
+		Scope:    ScopeUser,
+		Registry: Source{Location: "http://plugins.example/registry.json"},
+		Layout:   Layout{Home: t.TempDir(), Project: t.TempDir()},
+	})
+	if err == nil {
+		t.Fatal("expected plaintext http install to fail")
+	}
+}
+
+func TestInstallAllowInsecureHTTPOption(t *testing.T) {
+	regDir := t.TempDir()
+	writeHashedFixtureRegistry(t, regDir)
+	files := map[string][]byte{}
+	err := filepath.Walk(regDir, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
+			return err
+		}
+		rel, relErr := filepath.Rel(regDir, path)
+		if relErr != nil {
+			return relErr
+		}
+		body, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return readErr
+		}
+		files["/"+filepath.ToSlash(rel)] = body
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body, ok := files[req.URL.Path]
+		if !ok {
+			return &http.Response{
+				StatusCode: http.StatusNotFound,
+				Body:       io.NopCloser(strings.NewReader("missing")),
+				Header:     make(http.Header),
+				Request:    req,
+			}, nil
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(string(body))),
+			Header:     make(http.Header),
+			Request:    req,
+		}, nil
+	})}
+
+	_, err = Install(context.Background(), InstallRequest{
+		ID:       "hello-skill",
+		Scope:    ScopeUser,
+		Registry: Source{Location: "http://plugins.example/registry.json", Client: client},
+		Layout:   Layout{Home: t.TempDir(), Project: t.TempDir()},
+	})
+	if err == nil {
+		t.Fatal("expected default rejection of non-loopback http install")
+	}
+
+	home := t.TempDir()
+	installed, err := Install(context.Background(), InstallRequest{
+		ID:       "hello-skill",
+		Scope:    ScopeUser,
+		Registry: Source{Location: "http://plugins.example/registry.json", Client: client},
+		Layout:   Layout{Home: home, Project: t.TempDir()},
+		Options:  InstallOptions{AllowInsecureHTTP: true},
+	})
+	if err != nil {
+		t.Fatalf("AllowInsecureHTTP install: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(installed.Path, "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInstallRejectsSymlinkEscape(t *testing.T) {
+	regDir := t.TempDir()
+	writeFixtureRegistry(t, regDir)
+	outside := t.TempDir()
+	secret := filepath.Join(outside, "secret.md")
+	if err := os.WriteFile(secret, []byte("escaped\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	skillMD := filepath.Join(regDir, "entries", "hello-skill", "SKILL.md")
+	if err := os.Remove(skillMD); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secret, skillMD); err != nil {
+		t.Fatal(err)
+	}
+
+	home := t.TempDir()
+	_, err := Install(context.Background(), InstallRequest{
+		ID:       "hello-skill",
+		Scope:    ScopeUser,
+		Registry: Source{Location: filepath.Join(regDir, "registry.json")},
+		Layout:   Layout{Home: home, Project: t.TempDir()},
+	})
+	if err == nil {
+		t.Fatal("expected symlink escape to be rejected")
+	}
+	if _, statErr := os.Stat(filepath.Join(home, ".iroha", "skills", "hello-skill", "SKILL.md")); !os.IsNotExist(statErr) {
+		t.Fatalf("symlink payload was installed: %v", statErr)
+	}
+}
+
+func TestInstallRejectsSymlinkedEntryDirectory(t *testing.T) {
+	regDir := t.TempDir()
+	writeFixtureRegistry(t, regDir)
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "skill.json"), []byte("{\n  \"id\": \"hello-skill\",\n  \"name\": \"Hello Skill\",\n  \"instructions_file\": \"SKILL.md\"\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "SKILL.md"), []byte("Say hello.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	entryDir := filepath.Join(regDir, "entries", "hello-skill")
+	if err := os.RemoveAll(entryDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, entryDir); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := Install(context.Background(), InstallRequest{
+		ID:       "hello-skill",
+		Scope:    ScopeUser,
+		Registry: Source{Location: filepath.Join(regDir, "registry.json")},
+		Layout:   Layout{Home: t.TempDir(), Project: t.TempDir()},
+	})
+	if err == nil {
+		t.Fatal("expected symlinked entry directory to be rejected")
+	}
+}
+
+func TestInstallAllowsInternalSymlink(t *testing.T) {
+	regDir := t.TempDir()
+	writeFixtureRegistry(t, regDir)
+	realMD := filepath.Join(regDir, "entries", "hello-skill", "SKILL.real.md")
+	if err := os.Rename(filepath.Join(regDir, "entries", "hello-skill", "SKILL.md"), realMD); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("SKILL.real.md", filepath.Join(regDir, "entries", "hello-skill", "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+
+	home := t.TempDir()
+	if _, err := Install(context.Background(), InstallRequest{
+		ID:       "hello-skill",
+		Scope:    ScopeUser,
+		Registry: Source{Location: filepath.Join(regDir, "registry.json")},
+		Layout:   Layout{Home: home, Project: t.TempDir()},
+	}); err != nil {
+		t.Fatalf("internal symlink install: %v", err)
+	}
+	body, err := os.ReadFile(filepath.Join(home, ".iroha", "skills", "hello-skill", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != "Say hello.\n" {
+		t.Fatalf("SKILL.md = %q", body)
+	}
+}
+
+func TestWithinDirRejectsSymlinkEscape(t *testing.T) {
+	base := t.TempDir()
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("nope"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(base, "link.txt")
+	if err := os.Symlink(filepath.Join(outside, "secret.txt"), link); err != nil {
+		t.Fatal(err)
+	}
+	if err := withinDir(base, link); err == nil {
+		t.Fatal("expected withinDir to reject a symlink that leaves the registry root")
+	}
+	inside := filepath.Join(base, "ok.txt")
+	if err := os.WriteFile(inside, []byte("ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := withinDir(base, inside); err != nil {
+		t.Fatalf("withinDir rejected an in-tree file: %v", err)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
 func writeFixtureRegistry(t *testing.T, dir string) {
+	t.Helper()
+	writeRegistryFixture(t, dir, hashPartial)
+}
+
+func writeHashedFixtureRegistry(t *testing.T, dir string) {
+	t.Helper()
+	writeRegistryFixture(t, dir, hashAll)
+}
+
+func writeUnhashedFixtureRegistry(t *testing.T, dir string) {
+	t.Helper()
+	writeRegistryFixture(t, dir, hashNone)
+}
+
+type hashMode int
+
+const (
+	hashPartial hashMode = iota
+	hashAll
+	hashNone
+)
+
+func writeRegistryFixture(t *testing.T, dir string, mode hashMode) {
 	t.Helper()
 	skillDir := filepath.Join(dir, "entries", "hello-skill")
 	pluginDir := filepath.Join(dir, "entries", "echo-plugin")
@@ -298,7 +677,19 @@ func writeFixtureRegistry(t *testing.T, dir string) {
 	if err := os.WriteFile(filepath.Join(pluginDir, "plugin.json"), pluginJSON, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	sum := sha256.Sum256(skillMD)
+
+	skillJSONFile := map[string]string{"path": "skill.json"}
+	skillMDFile := map[string]string{"path": "SKILL.md"}
+	pluginJSONFile := map[string]string{"path": "plugin.json"}
+	switch mode {
+	case hashAll:
+		skillJSONFile["sha256"] = sha256Hex(skillJSON)
+		skillMDFile["sha256"] = sha256Hex(skillMD)
+		pluginJSONFile["sha256"] = sha256Hex(pluginJSON)
+	case hashPartial:
+		skillMDFile["sha256"] = sha256Hex(skillMD)
+	}
+
 	reg := map[string]any{
 		"schema_version": 1,
 		"name":           "fixture",
@@ -306,15 +697,12 @@ func writeFixtureRegistry(t *testing.T, dir string) {
 			{
 				"id": "hello-skill", "kind": "skill", "name": "Hello Skill", "version": "1.2.3",
 				"description": "Greets the workspace",
-				"files": []map[string]string{
-					{"path": "skill.json"},
-					{"path": "SKILL.md", "sha256": hex.EncodeToString(sum[:])},
-				},
+				"files":       []map[string]string{skillJSONFile, skillMDFile},
 			},
 			{
 				"id": "echo-plugin", "kind": "plugin", "name": "Echo Plugin", "version": "0.1.0",
 				"description": "Declares no MCP servers",
-				"files":       []map[string]string{{"path": "plugin.json"}},
+				"files":       []map[string]string{pluginJSONFile},
 			},
 		},
 	}
@@ -325,4 +713,9 @@ func writeFixtureRegistry(t *testing.T, dir string) {
 	if err := os.WriteFile(filepath.Join(dir, "registry.json"), data, 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func sha256Hex(body []byte) string {
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:])
 }
