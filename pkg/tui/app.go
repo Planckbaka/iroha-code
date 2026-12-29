@@ -43,6 +43,8 @@ type App struct {
 	// Session context
 	ctx        context.Context
 	cancel     context.CancelFunc
+	lifeCtx    context.Context
+	lifeCancel context.CancelFunc
 	sessionID  string
 	sessionGen uint64
 
@@ -88,6 +90,7 @@ type App struct {
 // NewApp creates and wires all components.
 func NewApp(runner *agent.CustomRunner, sessionID string, startInSessionPicker bool, startupPrompt string) *App {
 	ctx, cancel := context.WithCancel(context.Background())
+	lifeCtx, lifeCancel := context.WithCancel(context.Background())
 
 	focus := &FocusModel{Owner: FocusNone}
 	history := NewHistoryStore()
@@ -100,6 +103,8 @@ func NewApp(runner *agent.CustomRunner, sessionID string, startInSessionPicker b
 		runner:               runner,
 		ctx:                  ctx,
 		cancel:               cancel,
+		lifeCtx:              lifeCtx,
+		lifeCancel:           lifeCancel,
 		sessionID:            sessionID,
 		startInSessionPicker: startInSessionPicker,
 		startupPrompt:        startupPrompt,
@@ -692,6 +697,11 @@ func RunApp(runner *agent.CustomRunner, sessionID string, startInSessionPicker b
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	if app.lifeCancel != nil {
+		app.lifeCancel()
+	}
+	app.lifeCtx, app.lifeCancel = context.WithCancel(ctx)
+	defer app.lifeCancel()
 
 	// Apply initial mode
 	if initialMode != "" {
@@ -972,7 +982,10 @@ func (a *App) startDoctor() string {
 		run = RunDiagnostics
 	}
 	ch := a.eventChan
-	ctx := a.ctx
+	ctx := a.lifeCtx
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	sessionID := a.sessionID
 	generation := a.sessionGen
 

@@ -389,5 +389,7 @@ const doctorCmdTimeout = 2 * time.Second
 func doctorCommandOutput(name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), doctorCmdTimeout)
 	defer cancel()
-	return exec.CommandContext(ctx, name, args...).Output()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.WaitDelay = 200 * time.Millisecond
+	return cmd.Output()
 }

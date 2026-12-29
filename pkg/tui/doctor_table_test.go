@@ -367,6 +367,13 @@ func TestDoctorSlashCommandDuplicateGuard(t *testing.T) {
 
 	started := make(chan struct{})
 	release := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	})
 	app.doctorRun = func() string {
 		close(started)
 		<-release
@@ -410,6 +417,13 @@ func TestDoctorSlashCommandStaleResultDiscarded(t *testing.T) {
 
 	started := make(chan struct{})
 	release := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	})
 	app.doctorRun = func() string {
 		close(started)
 		<-release
@@ -444,6 +458,73 @@ func TestDoctorSlashCommandStaleResultDiscarded(t *testing.T) {
 	rendered = strings.Join(app.history.Render(120, 10000), "\n")
 	if !strings.Contains(rendered, "fresh Diagnostic Report") {
 		t.Fatalf("diagnostics should run again after a session switch, got:\n%s", rendered)
+	}
+}
+
+func TestDoctorSlashCommandSurvivesTurnCancel(t *testing.T) {
+	isolateDoctorHome(t)
+
+	app := NewApp(nil, "doctor-session", false, "")
+	app.state = statePrompt
+	events := make(chan any)
+	app.eventChan = events
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	})
+	app.doctorRun = func() string {
+		close(started)
+		<-release
+		return "Diagnostic Report after cancel"
+	}
+
+	if app.handleRawSlashCommand("/doctor") {
+		t.Fatal("/doctor should not request exit")
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("diagnostics did not start")
+	}
+
+	app.cancel()
+	app.resetExecutionContext()
+	close(release)
+
+	// Leave the unbuffered result channel unread so a goroutine that still
+	// watches the cancelled turn context takes ctx.Done() and drops the report.
+	time.Sleep(50 * time.Millisecond)
+
+	msg := waitDoctorResult(t, events)
+	app.HandleEvent(msg)
+	if app.doctorRunning {
+		t.Fatal("doctorRunning should clear after the cancelled turn still delivers its result")
+	}
+
+	rendered := strings.Join(app.history.Render(120, 10000), "\n")
+	if !strings.Contains(rendered, "Diagnostic Report after cancel") {
+		t.Fatalf("cancelling a turn should not drop an in-flight /doctor report, got:\n%s", rendered)
+	}
+
+	app.doctorRun = func() string { return "second Diagnostic Report" }
+	if app.handleRawSlashCommand("/doctor") {
+		t.Fatal("follow-up /doctor should not request exit")
+	}
+	rendered = strings.Join(app.history.Render(120, 10000), "\n")
+	if strings.Contains(rendered, "Diagnostics already running...") {
+		t.Fatalf("subsequent /doctor should succeed after turn cancel, got:\n%s", rendered)
+	}
+	second := waitDoctorResult(t, events)
+	app.HandleEvent(second)
+	rendered = strings.Join(app.history.Render(120, 10000), "\n")
+	if !strings.Contains(rendered, "second Diagnostic Report") {
+		t.Fatalf("subsequent /doctor should deliver a new report, got:\n%s", rendered)
 	}
 }
 
