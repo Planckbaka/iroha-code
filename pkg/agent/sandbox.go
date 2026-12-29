@@ -2,20 +2,109 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 )
+
+// ErrSandboxUnavailable is returned when OS sandbox enforcement is required but
+// the platform helper (bwrap on Linux, sandbox-exec on macOS) is not available.
+var ErrSandboxUnavailable = errors.New("os sandbox helper is unavailable")
 
 // GlobalSandboxEnabled controls whether physical OS-level sandboxing is applied to executed shell commands.
 var GlobalSandboxEnabled = true
 
+// GlobalSandboxStrict, when true, requires OS sandbox enforcement.
+// WrapSandboxCommand then fails closed with ErrSandboxUnavailable if the
+// platform helper is missing, instead of falling back to unsandboxed execution.
+// The default is false so existing callers keep the historical fallback.
+var GlobalSandboxStrict = false
+
+var (
+	sandboxStateMu        sync.RWMutex
+	sandboxFallbackWarned bool
+	sandboxLookPath       = exec.LookPath
+)
+
+// SetSandboxEnabled turns physical OS-level sandbox wrapping on or off.
+func SetSandboxEnabled(enabled bool) {
+	sandboxStateMu.Lock()
+	GlobalSandboxEnabled = enabled
+	sandboxStateMu.Unlock()
+}
+
+// SandboxEnabled reports whether physical OS-level sandbox wrapping is on.
+func SandboxEnabled() bool {
+	sandboxStateMu.RLock()
+	defer sandboxStateMu.RUnlock()
+	return GlobalSandboxEnabled
+}
+
+// SetSandboxStrict turns fail-closed OS sandbox enforcement on or off.
+func SetSandboxStrict(strict bool) {
+	sandboxStateMu.Lock()
+	GlobalSandboxStrict = strict
+	sandboxStateMu.Unlock()
+}
+
+// SandboxStrict reports whether missing OS sandbox helpers fail closed.
+func SandboxStrict() bool {
+	sandboxStateMu.RLock()
+	defer sandboxStateMu.RUnlock()
+	return GlobalSandboxStrict
+}
+
+func sandboxFlags() (enabled, strict bool) {
+	sandboxStateMu.RLock()
+	defer sandboxStateMu.RUnlock()
+	return GlobalSandboxEnabled, GlobalSandboxStrict
+}
+
+func resetSandboxFallbackWarning() {
+	sandboxStateMu.Lock()
+	sandboxFallbackWarned = false
+	sandboxStateMu.Unlock()
+}
+
+func warnSandboxFallback(osName, helper string) {
+	sandboxStateMu.Lock()
+	if sandboxFallbackWarned {
+		sandboxStateMu.Unlock()
+		return
+	}
+	sandboxFallbackWarned = true
+	sandboxStateMu.Unlock()
+
+	LogWarn(CatSecurity, "sandbox_unavailable", helper+" not found; commands will run unsandboxed", map[string]any{
+		"os":       osName,
+		"helper":   helper,
+		"strict":   false,
+		"fallback": "unsandboxed",
+	})
+}
+
+func sandboxUnavailable(cmd *exec.Cmd, osName, helper string, strict bool) (*exec.Cmd, error) {
+	if strict {
+		LogWarn(CatSecurity, "sandbox_unavailable", helper+" not found; refusing to run unsandboxed", map[string]any{
+			"os":     osName,
+			"helper": helper,
+			"strict": true,
+		})
+		return nil, fmt.Errorf("%w: %s not found", ErrSandboxUnavailable, helper)
+	}
+	warnSandboxFallback(osName, helper)
+	return cmd, nil
+}
+
 // WrapSandboxCommand inspects the host OS and wraps an exec.Cmd in a physical sandbox jail.
 func WrapSandboxCommand(ctx context.Context, cmd *exec.Cmd, workdir string) (*exec.Cmd, error) {
-	if !GlobalSandboxEnabled {
+	enabled, strict := sandboxFlags()
+	if !enabled {
 		return cmd, nil
 	}
 
@@ -26,21 +115,18 @@ func WrapSandboxCommand(ctx context.Context, cmd *exec.Cmd, workdir string) (*ex
 
 	switch runtime.GOOS {
 	case "darwin":
-		return wrapMacSandbox(ctx, cmd, absWorkdir)
+		return wrapMacSandbox(ctx, cmd, absWorkdir, strict)
 	case "linux":
-		return wrapLinuxSandbox(ctx, cmd, absWorkdir)
+		return wrapLinuxSandbox(ctx, cmd, absWorkdir, strict)
 	default:
-		// Fallback for Windows and other systems
-		return cmd, nil
+		return sandboxUnavailable(cmd, runtime.GOOS, "os-sandbox", strict)
 	}
 }
 
-func wrapMacSandbox(ctx context.Context, cmd *exec.Cmd, workdir string) (*exec.Cmd, error) {
-	sandboxExecPath, err := exec.LookPath("sandbox-exec")
+func wrapMacSandbox(ctx context.Context, cmd *exec.Cmd, workdir string, strict bool) (*exec.Cmd, error) {
+	sandboxExecPath, err := sandboxLookPath("sandbox-exec")
 	if err != nil {
-		// If sandbox-exec is missing, fall back gracefully
-		LogWarn(CatSecurity, "sandbox_unavailable", "sandbox-exec not found; commands will run unsandboxed", map[string]any{"os": "darwin"})
-		return cmd, nil
+		return sandboxUnavailable(cmd, "darwin", "sandbox-exec", strict)
 	}
 
 	profile := getMacSandboxProfile(workdir)
@@ -114,12 +200,10 @@ func getMacSandboxProfile(workdir string) string {
 	return sb.String()
 }
 
-func wrapLinuxSandbox(ctx context.Context, cmd *exec.Cmd, workdir string) (*exec.Cmd, error) {
-	bwrapPath, err := exec.LookPath("bwrap")
+func wrapLinuxSandbox(ctx context.Context, cmd *exec.Cmd, workdir string, strict bool) (*exec.Cmd, error) {
+	bwrapPath, err := sandboxLookPath("bwrap")
 	if err != nil {
-		// Bubblewrap is not installed, fall back gracefully
-		LogWarn(CatSecurity, "sandbox_unavailable", "bwrap not found; commands will run unsandboxed", map[string]any{"os": "linux"})
-		return cmd, nil
+		return sandboxUnavailable(cmd, "linux", "bwrap", strict)
 	}
 
 	home, err := os.UserHomeDir()
