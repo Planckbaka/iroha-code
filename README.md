@@ -48,6 +48,12 @@ Go 1.26 or newer. The binary name comes from the `cmd/iroha` directory.
 go install github.com/Planckbaka/iroha-code/cmd/iroha@latest
 ```
 
+> **Version note:** `@latest`, `install.sh` (when Go is on `PATH`), and the v0.1.0 archives install **v0.1.0**. That build does not include `--print`, `iroha marketplace`, in-session `/model <name>`, `iroha version`, or `iroha update`. Those features are on `main` (`@main`) until the next release (`v0.2.0`). To build `main`:
+>
+> ```bash
+> go install github.com/Planckbaka/iroha-code/cmd/iroha@main
+> ```
+
 `go install` writes `iroha` to `$(go env GOBIN)`, or to `$(go env GOPATH)/bin` when `GOBIN` is empty.
 
 ### GitHub Release v0.1.0
@@ -156,7 +162,7 @@ iroha update --check
 iroha update
 ```
 
-`go install github.com/Planckbaka/iroha-code/cmd/iroha@latest` installs the latest module commit instead of the latest release asset. That binary reports `dev`. `iroha update` replaces it with the release binary. There is no Windows archive in `.goreleaser.yml`.
+`go install github.com/Planckbaka/iroha-code/cmd/iroha@latest` currently installs the latest tagged version, v0.1.0. Use `@main` for the features described on this page. There is no Windows archive in `.goreleaser.yml`.
 
 ### Providers
 

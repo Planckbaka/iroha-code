@@ -45,27 +45,34 @@ go mod tidy
 - [`pkg/config/`](pkg/config): 负责读取、更新和存储本地配置文件 `~/.iroha.json`，并包含命令行交互式配置向导（Wizard）。
 - [`pkg/llm/`](pkg/llm): LLM 适配层，支持智谱 GLM-4 官方 API、OpenAI 兼容 API、Anthropic 与 Genkit 适配。
 - [`pkg/agent/`](pkg/agent): 核心 Agent 运行时逻辑。包含工具注册、三级权限模式管理（Plan/Default/Auto）、AI 安全审查、跨会话长期记忆（Memory）、Durable Work Graph 任务规划等。
-- [`pkg/tui/`](pkg/tui): 基于 Charm 栈构建的 TUI 终端交互系统。使用 Bubble Tea 做事件环、Lipgloss 做渲染排版、Glamour 做 Markdown 块输出。
+- [`pkg/tui/`](pkg/tui): 自绘的 TUI 终端交互系统（`pkg/tui/raw_input.go` 读取原始输入），使用 Lipgloss 做排版、Glamour 做 Markdown 渲染，`pkg/tui/renderer.go` 做差分重绘。
 
 ---
 
 ## 🛠️ TUI 调试技巧（重要）
 
-由于 `Bubble Tea` 会接管终端的输入输出并开启 Alternate Screen，**在代码中直接使用 `fmt.Println` 或 `println` 打印调试信息会导致界面错乱甚至无显示**。
+当前 TUI 是自绘界面。`tui.RunApp`（`pkg/tui/app.go`）通过 `ReadRawKeys`（`pkg/tui/raw_input.go`）把 stdin 切到 raw mode，并用 `RawRenderer`（`pkg/tui/renderer.go`）在主屏幕上做差分重绘。**在 TUI 运行期间向 stdout 使用 `fmt.Println` 或 `println` 会打乱差分帧，导致界面错乱。**
 
-### 推荐的调试日志方式：
-1. **写入本地调试文件**：
-   在 `tui.NewModel` 的初始化代码中（例如在 `pkg/tui/model.go`），通过 `tea.LogToFile` 将调试信息重定向到日志文件中：
+仓库里没有 `tea.LogToFile`，也没有 `tui.NewModel`。交互入口是 `cmd/iroha/main.go` 调用的 `tui.RunApp`。`pkg/tui/model.go` 只保存斜杠命令列表。
+
+### 推荐的调试方式：
+1. **把调试信息写到文件**，不要写到 stdout：
    ```go
-   f, err := tea.LogToFile("debug.log", "debug")
+   f, err := os.OpenFile("debug.log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
    if err == nil {
        defer f.Close()
+       fmt.Fprintf(f, "debug: %v\n", value)
    }
    ```
 2. **在另一个终端窗口实时监控日志**：
    ```bash
    tail -f debug.log
    ```
+3. **跑 TUI 包测试**（不占用交互终端）：
+   ```bash
+   go test ./pkg/tui/...
+   ```
+4. 需要看一次完整提示结果、不进入 TUI 时，使用 `--print` / `-P`。
 
 ---
 
