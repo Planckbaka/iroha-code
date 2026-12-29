@@ -12,7 +12,7 @@ require (
 	golang.org/x/net v0.65.0
 	golang.org/x/term v0.49.0
 	google.golang.org/adk v1.7.0
-	google.golang.org/genai v1.57.0
+	google.golang.org/genai v1.85.0
 	gopkg.in/yaml.v3 v3.0.1
 )
 
