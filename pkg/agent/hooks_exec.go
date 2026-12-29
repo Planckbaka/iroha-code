@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"google.golang.org/adk/model"
@@ -305,6 +306,7 @@ func (hm *HookManager) runCommand(event HookEvent, def HookDef, ctx HookContext)
 	defer cancel()
 
 	cmd := exec.CommandContext(execCtx, "sh", "-c", def.Command)
+	configureHookCommand(cmd)
 	// Whitelist env vars to avoid leaking secrets to hook subprocesses
 	cmd.Env = extraEnv
 	for _, key := range []string{"HOME", "PATH", "LANG", "TERM", "USER", "TMPDIR", "SHELL", "PWD"} {
@@ -431,6 +433,42 @@ func (hm *HookManager) runCommand(event HookEvent, def HookDef, ctx HookContext)
 	return HookResult{
 		Messages: messages,
 	}
+}
+
+// hookWaitDelay bounds how long Wait blocks on stdout/stderr after the hook
+// process exits or the context is canceled. Killing the process group should
+// close those pipes immediately; this is a safety net for leftover descendants.
+const hookWaitDelay = time.Second
+
+// configureHookCommand isolates the hook in its own process group so a timeout
+// or cancellation can kill sh and every descendant that inherited the pipes.
+// exec.CommandContext otherwise signals only the parent sh PID, which leaves
+// children such as `sleep` holding stdout/stderr and stalls cmd.Run until they
+// exit on their own.
+func configureHookCommand(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		return killHookProcessGroup(cmd)
+	}
+	cmd.WaitDelay = hookWaitDelay
+}
+
+func killHookProcessGroup(cmd *exec.Cmd) error {
+	if cmd.Process == nil {
+		return os.ErrProcessDone
+	}
+	// Negative PID targets the process group created by Setpgid (pgid == pid).
+	err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	if err == nil {
+		return nil
+	}
+	if err == syscall.ESRCH {
+		return os.ErrProcessDone
+	}
+	if killErr := cmd.Process.Kill(); killErr != nil {
+		return err
+	}
+	return nil
 }
 
 // helper to parse Hook response JSON

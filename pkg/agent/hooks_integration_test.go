@@ -283,9 +283,6 @@ func TestIntegration_FullHookPipeline_BlockingHookStopsPipeline(t *testing.T) {
 // ─── Hook with Timeout Integration ────────────────────────────────────────────
 
 func TestIntegration_HookTimeout_OnTimeoutEmpty(t *testing.T) {
-	if os.Getenv("CI") != "" {
-		t.Skip("skipping in CI: hook timeout mechanism unreliable on CI runners")
-	}
 	dir := t.TempDir()
 	writeHooksConfig(t, dir, HookConfig{
 		Hooks: map[string][]HookDef{
@@ -329,10 +326,15 @@ func TestIntegration_HookTimeout_OnTimeoutBlock(t *testing.T) {
 	})
 	hm := newManagerFromDir(t, dir)
 
+	start := time.Now()
 	result := hm.RunHooks(HookPreToolUse, HookContext{ToolName: "shell_run"})
+	elapsed := time.Since(start)
 
 	if !result.Blocked {
 		t.Error("expected blocked on timeout with OnTimeout=block")
+	}
+	if elapsed > 3*time.Second {
+		t.Errorf("expected quick timeout, took %v", elapsed)
 	}
 	if !strings.Contains(result.BlockReason, "timed out") {
 		t.Errorf("expected block reason containing 'timed out', got %q", result.BlockReason)
