@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
+	"strings"
 	"testing"
 	"time"
 )
@@ -278,28 +280,89 @@ func TestHookManager_RunCommand_Exit2_Inject(t *testing.T) {
 func TestHookManager_RunCommand_Timeout_Block(t *testing.T) {
 	hm := NewHookManager()
 
+	start := time.Now()
 	result := hm.runCommand(HookPreToolUse, HookDef{
 		Command:   "sleep 10",
 		Timeout:   1,
 		OnTimeout: "block",
 	}, HookContext{ToolName: "shell_run"})
+	elapsed := time.Since(start)
 
 	if !result.Blocked {
 		t.Error("expected Blocked=true on timeout with OnTimeout=block")
+	}
+	if elapsed > 3*time.Second {
+		t.Errorf("expected quick timeout, took %v", elapsed)
 	}
 }
 
 func TestHookManager_RunCommand_Timeout_Pass(t *testing.T) {
 	hm := NewHookManager()
 
+	start := time.Now()
 	result := hm.runCommand(HookPreToolUse, HookDef{
 		Command: "sleep 10",
 		Timeout: 1,
 	}, HookContext{ToolName: "shell_run"})
+	elapsed := time.Since(start)
 
 	if result.Blocked {
 		t.Errorf("expected not blocked on timeout without block policy, got: %q", result.BlockReason)
 	}
+	if elapsed > 3*time.Second {
+		t.Errorf("expected quick timeout, took %v", elapsed)
+	}
+}
+
+func TestHookManager_RunCommand_Timeout_KillsProcessGroup(t *testing.T) {
+	hm := NewHookManager()
+	const marker = "iroha-hook-timeout-sleep-29"
+
+	start := time.Now()
+	result := hm.runCommand(HookPreToolUse, HookDef{
+		// Unique argv so leftover descendants can be detected after timeout.
+		Command: "sleep 29; echo " + marker,
+		Timeout: 1,
+	}, HookContext{ToolName: "shell_run"})
+	elapsed := time.Since(start)
+
+	if result.Blocked {
+		t.Errorf("expected not blocked on timeout without block policy, got: %q", result.BlockReason)
+	}
+	if elapsed > 3*time.Second {
+		t.Errorf("expected quick timeout, took %v", elapsed)
+	}
+
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for {
+		leftovers := hookProcessArgsContaining(t, "sleep 29")
+		if len(leftovers) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed-out hook left child processes running: %v", leftovers)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func hookProcessArgsContaining(t *testing.T, needle string) []string {
+	t.Helper()
+	out, err := exec.Command("ps", "-eo", "args=").Output()
+	if err != nil {
+		t.Fatalf("ps failed: %v", err)
+	}
+	var matches []string
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.Contains(line, "ps -eo") {
+			continue
+		}
+		if strings.Contains(line, needle) {
+			matches = append(matches, line)
+		}
+	}
+	return matches
 }
 
 func TestHookManager_RunCommand_EnvVars(t *testing.T) {
