@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/Planckbaka/iroha-code/pkg/agent"
 	"github.com/Planckbaka/iroha-code/pkg/marketplace"
@@ -17,26 +18,29 @@ import (
 // Print is headless mode (--print / -P). Plan is permission plan mode
 // (--plan / -p) and is unrelated to print.
 type cliConfig struct {
-	Provider     string
-	Model        string
-	APIKey       string
-	BaseURL      string
-	APIFormat    string
-	Teammate     string
-	Socket       string
-	ForceConfig  bool
-	Resume       bool
-	Last         bool
-	Session      string
-	Fork         string
-	Yes          bool
-	Plan         bool
-	DefaultMode  bool
-	Print        bool
-	OutputFormat string
-	ShowVersion  bool
-	Prompt       string
-	Set          map[string]bool
+	Provider      string
+	Model         string
+	APIKey        string
+	BaseURL       string
+	APIFormat     string
+	Teammate      string
+	Socket        string
+	ForceConfig   bool
+	Resume        bool
+	Last          bool
+	Session       string
+	Fork          string
+	Yes           bool
+	Plan          bool
+	DefaultMode   bool
+	Print         bool
+	OutputFormat  string
+	ShowVersion   bool
+	StrictSandbox bool
+	Timeout       time.Duration
+	MaxTurns      int
+	Prompt        string
+	Set           map[string]bool
 }
 
 type sessionChoice struct {
@@ -99,6 +103,9 @@ func parseCLI(args []string, usageOut io.Writer) (cliConfig, error) {
 	printShort := fs.Bool("P", false, "Same as --print (headless). Not -p plan mode")
 	outputFormat := fs.String("output-format", "text", "Headless stdout format with --print: text or json")
 	showVersion := fs.Bool("version", false, "Print the build version and exit")
+	strictSandbox := fs.Bool("strict-sandbox", false, "Fail closed when the OS sandbox helper is missing")
+	timeout := fs.Duration("timeout", 0, "Headless run timeout with --print (0 means no timeout)")
+	maxTurns := fs.Int("max-turns", 0, "Headless max model turns with --print (0 means unlimited)")
 
 	if err := fs.Parse(args); err != nil {
 		return cliConfig{}, err
@@ -115,26 +122,32 @@ func parseCLI(args []string, usageOut io.Writer) (cliConfig, error) {
 	}
 
 	cfg := cliConfig{
-		Provider:     *provider,
-		Model:        *model,
-		APIKey:       *apiKey,
-		BaseURL:      *baseURL,
-		APIFormat:    *apiFormat,
-		Teammate:     *teammate,
-		Socket:       *socket,
-		ForceConfig:  *forceConfig,
-		Resume:       *resume,
-		Last:         *last,
-		Session:      *sessionID,
-		Fork:         *forkID,
-		Yes:          *yes || *yShort,
-		Plan:         *plan || *pShort,
-		DefaultMode:  *defaultMode || *dShort,
-		Print:        *printMode || *printShort,
-		OutputFormat: format,
-		ShowVersion:  *showVersion,
-		Prompt:       strings.Join(fs.Args(), " "),
-		Set:          set,
+		Provider:      *provider,
+		Model:         *model,
+		APIKey:        *apiKey,
+		BaseURL:       *baseURL,
+		APIFormat:     *apiFormat,
+		Teammate:      *teammate,
+		Socket:        *socket,
+		ForceConfig:   *forceConfig,
+		Resume:        *resume,
+		Last:          *last,
+		Session:       *sessionID,
+		Fork:          *forkID,
+		Yes:           *yes || *yShort,
+		Plan:          *plan || *pShort,
+		DefaultMode:   *defaultMode || *dShort,
+		Print:         *printMode || *printShort,
+		OutputFormat:  format,
+		ShowVersion:   *showVersion,
+		StrictSandbox: *strictSandbox,
+		Timeout:       *timeout,
+		MaxTurns:      *maxTurns,
+		Prompt:        strings.Join(fs.Args(), " "),
+		Set:           set,
+	}
+	if err := validateBudgetFlags(cfg); err != nil {
+		return cliConfig{}, err
 	}
 	if cfg.ShowVersion {
 		return cfg, nil
@@ -156,9 +169,25 @@ func normalizeOutputFormat(value string) (string, error) {
 	}
 }
 
+func validateBudgetFlags(cfg cliConfig) error {
+	if cfg.Timeout < 0 {
+		return fmt.Errorf("invalid --timeout %s: duration must be >= 0", cfg.Timeout)
+	}
+	if cfg.MaxTurns < 0 {
+		return fmt.Errorf("invalid --max-turns %d: value must be >= 0", cfg.MaxTurns)
+	}
+	return nil
+}
+
 func validateCLI(cfg cliConfig) error {
 	if cfg.Set["output-format"] && !cfg.Print {
 		return fmt.Errorf("--output-format requires --print or -P")
+	}
+	if cfg.Set["timeout"] && !cfg.Print {
+		return fmt.Errorf("--timeout requires --print or -P")
+	}
+	if cfg.Set["max-turns"] && !cfg.Print {
+		return fmt.Errorf("--max-turns requires --print or -P")
 	}
 	if !cfg.Print {
 		return nil
@@ -305,6 +334,15 @@ Headless resume (saved sessions, no picker):
 JSON fields: type ("result"), session_id, model, permission_mode
 (default|plan|auto), result (assistant text after the last tool call),
 is_error, error (omitted on success), tokens, cost_usd.
+
+Headless execution budgets (require --print / -P):
+  --timeout <duration>   stop the run after this duration (0 = no timeout)
+  --max-turns <n>        stop after n model turns (0 = unlimited)
+Negative --timeout or --max-turns values are rejected.
+
+--strict-sandbox fails closed when the OS sandbox helper (bwrap on Linux,
+sandbox-exec on macOS) is missing. The default is false, which keeps the
+historical unsandboxed fallback.
 
 In print mode, tool calls that still need approval are denied.
 Use --yes / -y for auto mode, or --plan / -p for read-only mode.

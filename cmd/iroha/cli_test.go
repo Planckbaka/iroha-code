@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Planckbaka/iroha-code/pkg/agent"
 )
@@ -132,6 +133,11 @@ func TestHelpDocumentsPrintNotOutOfScope(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"--version", "iroha version", "iroha update", "--check", "/model"} {
+		if !strings.Contains(usage, want) {
+			t.Errorf("usage missing %q", want)
+		}
+	}
+	for _, want := range []string{"--strict-sandbox", "--timeout", "--max-turns"} {
 		if !strings.Contains(usage, want) {
 			t.Errorf("usage missing %q", want)
 		}
@@ -490,6 +496,203 @@ func captureStd(t *testing.T, fn func() int) (int, string, string) {
 		t.Fatal(err)
 	}
 	return code, string(outBytes), string(errBytes)
+}
+
+func TestParseBudgetAndStrictSandboxFlags(t *testing.T) {
+	cfg, err := parseCLI([]string{"hello"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.StrictSandbox || cfg.Timeout != 0 || cfg.MaxTurns != 0 {
+		t.Fatalf("defaults = strict=%v timeout=%s max-turns=%d", cfg.StrictSandbox, cfg.Timeout, cfg.MaxTurns)
+	}
+
+	cfg, err = parseCLI([]string{
+		"--print", "--strict-sandbox", "--timeout", "45s", "--max-turns", "8", "run eval",
+	}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Print || !cfg.StrictSandbox {
+		t.Fatalf("print=%v strict=%v", cfg.Print, cfg.StrictSandbox)
+	}
+	if cfg.Timeout != 45*time.Second {
+		t.Fatalf("timeout = %s", cfg.Timeout)
+	}
+	if cfg.MaxTurns != 8 {
+		t.Fatalf("max-turns = %d", cfg.MaxTurns)
+	}
+	if cfg.Prompt != "run eval" {
+		t.Fatalf("prompt = %q", cfg.Prompt)
+	}
+
+	zero, err := parseCLI([]string{"-P", "--timeout", "0", "--max-turns", "0", "ok"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if zero.Timeout != 0 || zero.MaxTurns != 0 {
+		t.Fatalf("explicit zeros = timeout=%s max-turns=%d", zero.Timeout, zero.MaxTurns)
+	}
+
+	interactive, err := parseCLI([]string{"--strict-sandbox", "edit this"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !interactive.StrictSandbox || interactive.Print {
+		t.Fatalf("interactive strict = %+v", interactive)
+	}
+}
+
+func TestParseRejectsNegativeTimeoutAndMaxTurns(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"negative timeout", []string{"--print", "--timeout", "-1s", "hi"}, "invalid --timeout"},
+		{"negative timeout equals", []string{"--print", "--timeout=-2m", "hi"}, "invalid --timeout"},
+		{"negative max-turns", []string{"--print", "--max-turns", "-1", "hi"}, "invalid --max-turns"},
+		{"negative max-turns without print", []string{"--max-turns", "-3", "hi"}, "invalid --max-turns"},
+		{"negative timeout with version", []string{"--timeout", "-1s", "--version"}, "invalid --timeout"},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := parseCLI(tt.args, io.Discard)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("error = %v, want substring %q", err, tt.want)
+			}
+			if !strings.Contains(err.Error(), ">=") && !strings.Contains(err.Error(), "must be") {
+				t.Fatalf("error should explain the non-negative bound: %v", err)
+			}
+		})
+	}
+}
+
+func TestParseBudgetFlagsRequirePrint(t *testing.T) {
+	_, err := parseCLI([]string{"--timeout", "5s", "hi"}, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "--timeout requires --print") {
+		t.Fatalf("timeout without print error = %v", err)
+	}
+	_, err = parseCLI([]string{"--max-turns", "3", "hi"}, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "--max-turns requires --print") {
+		t.Fatalf("max-turns without print error = %v", err)
+	}
+}
+
+func TestStrictSandboxWiring(t *testing.T) {
+	orig := agent.SandboxStrict()
+	t.Cleanup(func() { agent.SetSandboxStrict(orig) })
+
+	agent.SetSandboxStrict(false)
+	applyCLIRuntime(cliConfig{})
+	if agent.SandboxStrict() {
+		t.Fatal("default CLI config must leave sandbox strict off")
+	}
+
+	cfg, err := parseCLI([]string{"--strict-sandbox", "do work"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.StrictSandbox {
+		t.Fatal("--strict-sandbox was not recorded")
+	}
+	applyCLIRuntime(cfg)
+	if !agent.SandboxStrict() {
+		t.Fatal("--strict-sandbox should call SetSandboxStrict(true) before agent/TUI/headless modes")
+	}
+}
+
+func TestHeadlessRequestFromCLIPassesBudgets(t *testing.T) {
+	cfg, err := parseCLI([]string{"--print", "--timeout", "2m", "--max-turns", "4", "budgeted"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := headlessRequestFromCLI(cfg, "sess-budget", io.Discard)
+	if req.Prompt != "budgeted" || req.SessionID != "sess-budget" {
+		t.Fatalf("request identity = %+v", req)
+	}
+	if req.Timeout != 2*time.Minute {
+		t.Fatalf("Timeout = %s, want 2m", req.Timeout)
+	}
+	if req.MaxTurns != 4 {
+		t.Fatalf("MaxTurns = %d, want 4", req.MaxTurns)
+	}
+	if req.UserID != agent.DefaultUserID {
+		t.Fatalf("UserID = %q", req.UserID)
+	}
+
+	plain, err := parseCLI([]string{"--print", "plain"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plainReq := headlessRequestFromCLI(plain, "sess-plain", io.Discard)
+	if plainReq.Timeout != 0 || plainReq.MaxTurns != 0 {
+		t.Fatalf("unbounded defaults = timeout=%s max-turns=%d", plainReq.Timeout, plainReq.MaxTurns)
+	}
+}
+
+func TestRunAppliesStrictSandboxBeforePrint(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for _, key := range []string{
+		"ZHIPU_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY",
+		"DEEPSEEK_API_KEY", "MOONSHOT_API_KEY", "SILICONFLOW_API_KEY",
+	} {
+		t.Setenv(key, "")
+	}
+	orig := agent.SandboxStrict()
+	t.Cleanup(func() {
+		agent.SetSandboxStrict(orig)
+		defer func() { _ = recover() }()
+		agent.GlobalCronScheduler.Stop()
+		_ = agent.GlobalPermissionManager.SetMode(agent.ModeDefault)
+	})
+	agent.SetSandboxStrict(false)
+
+	sse := []string{
+		`data: {"choices":[{"delta":{"content":"Mocked execution response"}}]}`,
+		`data: [DONE]`,
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, event := range sse {
+			fmt.Fprintln(w, event)
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+		}
+	}))
+	defer server.Close()
+
+	code, stdout, stderr := captureStd(t, func() int {
+		return run(cliConfig{
+			Print:         true,
+			Plan:          true,
+			StrictSandbox: true,
+			Prompt:        "hello from print",
+			OutputFormat:  "text",
+			Timeout:       5 * time.Second,
+			MaxTurns:      4,
+			Provider:      "openai",
+			Model:         "gpt-4o",
+			APIKey:        "sk-test",
+			BaseURL:       server.URL,
+			Set: map[string]bool{
+				"provider": true,
+				"model":    true,
+				"apikey":   true,
+				"baseurl":  true,
+			},
+		})
+	})
+	if code != 0 {
+		t.Fatalf("print run exit %d\nstderr:\n%s", code, stderr)
+	}
+	if stdout != "Mocked execution response\n" {
+		t.Fatalf("stdout = %q", stdout)
+	}
+	if !agent.SandboxStrict() {
+		t.Fatal("run() with --strict-sandbox should enable fail-closed sandboxing")
+	}
 }
 
 func TestRunPrintRefusesWizard(t *testing.T) {

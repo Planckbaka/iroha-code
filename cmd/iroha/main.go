@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -85,6 +86,8 @@ func runUpdate(args []string) int {
 }
 
 func run(cfg cliConfig) int {
+	applyCLIRuntime(cfg)
+
 	// Teammate mode: run as a child process connecting to parent via IPC.
 	if cfg.Teammate != "" {
 		if cfg.Socket == "" {
@@ -231,6 +234,27 @@ func resolveRuntimeConfig(cfg cliConfig, loaded *config.Config) (provider, model
 	return provider, model, apiKey, baseURL, apiFormat, needWizard
 }
 
+// applyCLIRuntime applies process-wide CLI options before agent, TUI, or
+// headless execution. --strict-sandbox turns on fail-closed OS sandboxing.
+func applyCLIRuntime(cfg cliConfig) {
+	if cfg.StrictSandbox {
+		agent.SetSandboxStrict(true)
+	}
+}
+
+// headlessRequestFromCLI maps print-mode flags onto a HeadlessRequest.
+// Timeout and MaxTurns default to zero, which keeps the unbounded run.
+func headlessRequestFromCLI(cfg cliConfig, sessionID string, stderr io.Writer) agent.HeadlessRequest {
+	return agent.HeadlessRequest{
+		Prompt:    cfg.Prompt,
+		SessionID: sessionID,
+		UserID:    agent.DefaultUserID,
+		Stderr:    stderr,
+		Timeout:   cfg.Timeout,
+		MaxTurns:  cfg.MaxTurns,
+	}
+}
+
 func runPrint(runner *agent.CustomRunner, cfg cliConfig, sessionID string, initialMode agent.PermissionMode) int {
 	if initialMode != "" {
 		if err := agent.GlobalPermissionManager.SetMode(initialMode); err != nil {
@@ -242,12 +266,7 @@ func runPrint(runner *agent.CustomRunner, cfg cliConfig, sessionID string, initi
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	res, runErr := agent.RunHeadless(ctx, runner, agent.HeadlessRequest{
-		Prompt:    cfg.Prompt,
-		SessionID: sessionID,
-		UserID:    agent.DefaultUserID,
-		Stderr:    os.Stderr,
-	})
+	res, runErr := agent.RunHeadless(ctx, runner, headlessRequestFromCLI(cfg, sessionID, os.Stderr))
 	if res.SessionID == "" {
 		res.SessionID = sessionID
 	}
