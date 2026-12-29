@@ -290,21 +290,19 @@ func RunDiagnostics() string {
 
 	// 6. Git status
 	sb.WriteString(lipgloss.NewStyle().Foreground(ColorSecondary).Bold(true).Render(" [6] Git Version Control & Workspace Status") + "\n")
-	gitCheck := exec.Command("git", "rev-parse", "--is-inside-work-tree")
-	if out, err := gitCheck.Output(); err != nil || strings.TrimSpace(string(out)) != "true" {
+	out, err := doctorCommandOutput("git", "rev-parse", "--is-inside-work-tree")
+	if err != nil || strings.TrimSpace(string(out)) != "true" {
 		sb.WriteString(fmt.Sprintf("    %s Current directory is not a valid Git repository\n",
 			warnMark))
 	} else {
-		branchCmd := exec.Command("git", "branch", "--show-current")
-		branch, _ := branchCmd.Output()
+		branch, _ := doctorCommandOutput("git", "branch", "--show-current")
 		sb.WriteString(fmt.Sprintf("    %s Git status:    Inside a Git repository\n",
 			okMark))
 		sb.WriteString(fmt.Sprintf("    %s Active branch: %s\n",
 			okMark, strings.TrimSpace(string(branch))))
 
 		// Check dirty changes
-		statusCmd := exec.Command("git", "status", "--porcelain")
-		statusOut, _ := statusCmd.Output()
+		statusOut, _ := doctorCommandOutput("git", "status", "--porcelain")
 		lines := strings.Split(strings.TrimSpace(string(statusOut)), "\n")
 		dirtyCount := 0
 		if len(lines) > 0 && lines[0] != "" {
@@ -342,8 +340,7 @@ func RunDiagnostics() string {
 			sb.WriteString(fmt.Sprintf("    %s %-8s: %s (not installed or not in PATH)\n",
 				failMark, tool.Name, lipgloss.NewStyle().Foreground(ColorDanger).Render("Not found")))
 		} else {
-			vCmd := exec.Command(tool.CmdName, tool.Arg)
-			vOut, _ := vCmd.Output()
+			vOut, _ := doctorCommandOutput(tool.CmdName, tool.Arg)
 			vStr := strings.TrimSpace(string(vOut))
 			// Extract first line of version output
 			if idx := strings.Index(vStr, "\n"); idx != -1 {
@@ -385,4 +382,12 @@ func RunDiagnostics() string {
 		MarginBottom(1)
 
 	return cardStyle.Render(sb.String())
+}
+
+const doctorCmdTimeout = 2 * time.Second
+
+func doctorCommandOutput(name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), doctorCmdTimeout)
+	defer cancel()
+	return exec.CommandContext(ctx, name, args...).Output()
 }

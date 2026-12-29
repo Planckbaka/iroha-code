@@ -1,19 +1,55 @@
 package tui
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // ---------------------------------------------------------------------------
 // TestDoctorRunDiagnostics — verifies RunDiagnostics output structure
 // ---------------------------------------------------------------------------
 
+func isolateDoctorHome(t *testing.T) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	cfgPath := filepath.Join(home, ".iroha.json")
+	cfg := []byte(`{"provider":"openai","model":"gpt-4o","base_url":"` + srv.URL + `"}`)
+	if err := os.WriteFile(cfgPath, cfg, 0o600); err != nil {
+		t.Fatalf("write isolated config: %v", err)
+	}
+}
+
+func waitDoctorResult(t *testing.T, ch <-chan any) DoctorResultMsg {
+	t.Helper()
+	select {
+	case ev := <-ch:
+		msg, ok := ev.(DoctorResultMsg)
+		if !ok {
+			t.Fatalf("expected DoctorResultMsg, got %T", ev)
+		}
+		return msg
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for diagnostics result")
+	}
+	return DoctorResultMsg{}
+}
+
 func TestDoctorRunDiagnostics(t *testing.T) {
+	isolateDoctorHome(t)
 	result := RunDiagnostics()
 
 	if result == "" {
@@ -281,8 +317,15 @@ func TestDoctorProviderEnvKey(t *testing.T) {
 }
 
 func TestDoctorSlashCommandDispatch(t *testing.T) {
+	isolateDoctorHome(t)
+
 	app := NewApp(nil, "doctor-session", false, "")
 	app.state = statePrompt
+	events := make(chan any, 4)
+	app.eventChan = events
+	app.doctorRun = func() string {
+		return "Diagnostic Report\nOS Sandbox"
+	}
 
 	if app.handleRawSlashCommand("/doctor") {
 		t.Fatal("/doctor should not request exit")
@@ -295,11 +338,112 @@ func TestDoctorSlashCommandDispatch(t *testing.T) {
 	if strings.Contains(rendered, "Unknown command") {
 		t.Fatalf("/doctor was not dispatched; history:\n%s", rendered)
 	}
+	if !strings.Contains(rendered, "Running diagnostics...") {
+		t.Fatalf("/doctor should acknowledge immediately, got:\n%s", rendered)
+	}
+	if strings.Contains(rendered, "Diagnostic Report") {
+		t.Fatalf("/doctor should not block the event loop with the full report, got:\n%s", rendered)
+	}
+
+	msg := waitDoctorResult(t, events)
+	app.HandleEvent(msg)
+
+	rendered = strings.Join(app.history.Render(120, 10000), "\n")
 	if !strings.Contains(rendered, "Diagnostic Report") {
-		t.Fatalf("/doctor should render the diagnostic report, got:\n%s", rendered)
+		t.Fatalf("/doctor should render the diagnostic report after the result event, got:\n%s", rendered)
 	}
 	if !strings.Contains(rendered, "OS Sandbox") {
 		t.Fatalf("/doctor report missing sandbox section, got:\n%s", rendered)
+	}
+}
+
+func TestDoctorSlashCommandDuplicateGuard(t *testing.T) {
+	isolateDoctorHome(t)
+
+	app := NewApp(nil, "doctor-session", false, "")
+	app.state = statePrompt
+	events := make(chan any, 4)
+	app.eventChan = events
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	app.doctorRun = func() string {
+		close(started)
+		<-release
+		return "Diagnostic Report\nOS Sandbox"
+	}
+
+	if app.handleRawSlashCommand("/doctor") {
+		t.Fatal("first /doctor should not request exit")
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("diagnostics did not start")
+	}
+
+	if app.handleRawSlashCommand("/doctor") {
+		t.Fatal("second /doctor should not request exit")
+	}
+	rendered := strings.Join(app.history.Render(120, 10000), "\n")
+	if !strings.Contains(rendered, "Diagnostics already running...") {
+		t.Fatalf("overlapping /doctor should be rejected, got:\n%s", rendered)
+	}
+
+	close(release)
+	msg := waitDoctorResult(t, events)
+	app.HandleEvent(msg)
+
+	rendered = strings.Join(app.history.Render(120, 10000), "\n")
+	if !strings.Contains(rendered, "Diagnostic Report") {
+		t.Fatalf("first diagnostics run should still deliver its report, got:\n%s", rendered)
+	}
+}
+
+func TestDoctorSlashCommandStaleResultDiscarded(t *testing.T) {
+	isolateDoctorHome(t)
+
+	app := NewApp(nil, "doctor-session", false, "")
+	app.state = statePrompt
+	events := make(chan any, 4)
+	app.eventChan = events
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	app.doctorRun = func() string {
+		close(started)
+		<-release
+		return "STALE Diagnostic Report"
+	}
+
+	if app.handleRawSlashCommand("/doctor") {
+		t.Fatal("/doctor should not request exit")
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("diagnostics did not start")
+	}
+
+	app.handleNewSession()
+	close(release)
+	msg := waitDoctorResult(t, events)
+	app.HandleEvent(msg)
+
+	rendered := strings.Join(app.history.Render(120, 10000), "\n")
+	if strings.Contains(rendered, "STALE Diagnostic Report") {
+		t.Fatalf("stale diagnostics from the previous session should be discarded, got:\n%s", rendered)
+	}
+
+	app.doctorRun = func() string { return "fresh Diagnostic Report" }
+	if app.handleRawSlashCommand("/doctor") {
+		t.Fatal("follow-up /doctor should not request exit")
+	}
+	fresh := waitDoctorResult(t, events)
+	app.HandleEvent(fresh)
+	rendered = strings.Join(app.history.Render(120, 10000), "\n")
+	if !strings.Contains(rendered, "fresh Diagnostic Report") {
+		t.Fatalf("diagnostics should run again after a session switch, got:\n%s", rendered)
 	}
 }
 
@@ -364,8 +508,13 @@ func TestDoctorSecretRedaction(t *testing.T) {
 		t.Setenv("HOME", home)
 		t.Setenv("OPENAI_API_KEY", envSecret)
 
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+		t.Cleanup(srv.Close)
+
 		cfgPath := filepath.Join(home, ".iroha.json")
-		cfg := []byte(`{"provider":"openai","model":"gpt-4o","api_key":"` + fileSecret + `"}`)
+		cfg := []byte(`{"provider":"openai","model":"gpt-4o","api_key":"` + fileSecret + `","base_url":"` + srv.URL + `"}`)
 		if err := os.WriteFile(cfgPath, cfg, 0600); err != nil {
 			t.Fatalf("write config: %v", err)
 		}

@@ -41,9 +41,15 @@ type App struct {
 	runner *agent.CustomRunner
 
 	// Session context
-	ctx       context.Context
-	cancel    context.CancelFunc
-	sessionID string
+	ctx        context.Context
+	cancel     context.CancelFunc
+	sessionID  string
+	sessionGen uint64
+
+	// Event loop delivery for background work such as /doctor.
+	eventChan     chan any
+	doctorRunning bool
+	doctorRun     func() string
 
 	// Bridge callbacks (wired for agent communication)
 	OnEvent func(*session.Event)
@@ -170,6 +176,13 @@ func (a *App) HandleEvent(event any) bool {
 		return false
 	case AgentDoneMsg:
 		a.finalizeTurn()
+		return false
+	case DoctorResultMsg:
+		a.doctorRunning = false
+		if msg.SessionID != a.sessionID || msg.Generation != a.sessionGen {
+			return false
+		}
+		a.history.Add(HistoryEntry{Role: RoleSystem, Content: msg.Report})
 		return false
 	case Key:
 		return a.handleKey(msg)
@@ -403,6 +416,7 @@ func (a *App) handleSessionSelect(sessionID string) {
 		return
 	}
 	a.sessionID = sessionID
+	a.sessionGen++
 	old := a.state
 	a.state = statePrompt
 	a.notifyStateChange(old)
@@ -410,6 +424,7 @@ func (a *App) handleSessionSelect(sessionID string) {
 
 func (a *App) handleNewSession() {
 	a.sessionID = uuid.New().String()
+	a.sessionGen++
 	a.replaceHistory(NewHistoryStore())
 	a.totalTokens = 0
 	old := a.state
@@ -673,6 +688,7 @@ func RunApp(runner *agent.CustomRunner, sessionID string, startInSessionPicker b
 		defer disableMouseTracking(os.Stdout)
 	}
 	eventChan := make(chan any, 256)
+	app.eventChan = eventChan
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -934,7 +950,7 @@ func (a *App) handleRawSlashCommand(inputVal string) bool {
 		}
 
 	case "/doctor":
-		replyLog = RunDiagnostics()
+		replyLog = a.startDoctor()
 
 	default:
 		replyLog = StyleToolError.Render(fmt.Sprintf("[error] Unknown command: %s", cmdName))
@@ -943,4 +959,38 @@ func (a *App) handleRawSlashCommand(inputVal string) bool {
 	a.history.Add(HistoryEntry{Role: RoleUser, Content: inputVal})
 	a.history.Add(HistoryEntry{Role: RoleSystem, Content: replyLog})
 	return false
+}
+
+func (a *App) startDoctor() string {
+	if a.doctorRunning {
+		return "Diagnostics already running..."
+	}
+
+	a.doctorRunning = true
+	run := a.doctorRun
+	if run == nil {
+		run = RunDiagnostics
+	}
+	ch := a.eventChan
+	ctx := a.ctx
+	sessionID := a.sessionID
+	generation := a.sessionGen
+
+	go func() {
+		report := run()
+		msg := DoctorResultMsg{
+			Report:     report,
+			SessionID:  sessionID,
+			Generation: generation,
+		}
+		if ch == nil {
+			return
+		}
+		select {
+		case ch <- msg:
+		case <-ctx.Done():
+		}
+	}()
+
+	return "Running diagnostics..."
 }

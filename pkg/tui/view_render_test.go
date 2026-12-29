@@ -871,6 +871,19 @@ func TestHandleRawSlashCommand_AdditionalBranches(t *testing.T) {
 				if strings.Contains(rendered, "Unknown command") {
 					t.Errorf("/doctor should be dispatched, got unknown command in history")
 				}
+				if !strings.Contains(rendered, "Running diagnostics...") {
+					t.Errorf("/doctor should acknowledge immediately")
+				}
+				if app.eventChan == nil {
+					t.Fatal("/doctor should deliver results through eventChan")
+				}
+				select {
+				case ev := <-app.eventChan:
+					app.HandleEvent(ev)
+				case <-time.After(5 * time.Second):
+					t.Fatal("timed out waiting for diagnostics result")
+				}
+				rendered = strings.Join(app.history.Render(120, 10000), "\n")
 				if !strings.Contains(rendered, "Diagnostic Report") {
 					t.Errorf("/doctor should render the diagnostic report")
 				}
@@ -880,8 +893,17 @@ func TestHandleRawSlashCommand_AdditionalBranches(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.input == "/doctor" {
+				t.Setenv("HOME", t.TempDir())
+			}
 			app := NewApp(nil, "test-session", false, "")
 			app.state = statePrompt
+			if tt.input == "/doctor" {
+				app.eventChan = make(chan any, 4)
+				app.doctorRun = func() string {
+					return "Diagnostic Report\nOS Sandbox"
+				}
+			}
 
 			got := app.handleRawSlashCommand(tt.input)
 			if got != tt.wantExit {
