@@ -9,8 +9,8 @@
       "version": "0.1.0",
       "description": "Sample skill shipped in this repository so the registry file is a real index.",
       "files": [
-        {"path": "skill.json"},
-        {"path": "SKILL.md"}
+        {"path": "skill.json", "sha256": "9187322a76eaa2ca45dbb6ff68edc974526241e78fc7a0ac91b1cb027e5ed950"},
+        {"path": "SKILL.md", "sha256": "e7bc0709c9ee1d0765dce42b3423e2a6cedc3c52cfd88214ad810fe83d5654ac"}
       ]
     },
     {
@@ -20,7 +20,7 @@
       "version": "0.1.0",
       "description": "Sample plugin shipped in this repository. It declares no MCP servers and no hooks.",
       "files": [
-        {"path": "plugin.json"}
+        {"path": "plugin.json", "sha256": "74cc8dbda79348e8c74ee5ab1f8a74af368d16721f96b6df465c308f6d03c0fe"}
       ]
     }
   ]
