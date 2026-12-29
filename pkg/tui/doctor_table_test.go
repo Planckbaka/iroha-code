@@ -1,15 +1,18 @@
 package tui
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
 // ---------------------------------------------------------------------------
-// TestRunDiagnostics — verifies RunDiagnostics output structure
+// TestDoctorRunDiagnostics — verifies RunDiagnostics output structure
 // ---------------------------------------------------------------------------
 
-func TestRunDiagnostics(t *testing.T) {
+func TestDoctorRunDiagnostics(t *testing.T) {
 	result := RunDiagnostics()
 
 	if result == "" {
@@ -18,7 +21,10 @@ func TestRunDiagnostics(t *testing.T) {
 
 	wantSections := []string{
 		"Diagnostic Report",
+		"Build Version",
 		"Core Configuration",
+		"Config File Permissions",
+		"OS Sandbox",
 		"Network Connectivity",
 		"Git Version Control",
 		"Developer Toolchains",
@@ -31,4 +37,278 @@ func TestRunDiagnostics(t *testing.T) {
 			t.Errorf("RunDiagnostics output missing section %q", section)
 		}
 	}
+}
+
+func TestDoctorVersionDisplay(t *testing.T) {
+	tests := []struct {
+		name    string
+		version string
+		commit  string
+		date    string
+		want    []string
+		reject  []string
+	}{
+		{
+			name:    "release build shows version commit and date",
+			version: "v1.2.3",
+			commit:  "abc1234def",
+			date:    "2026-12-01T15:04:05Z",
+			want:    []string{"v1.2.3", "abc1234def", "2026-12-01T15:04:05Z"},
+		},
+		{
+			name:    "dev build still labels empty commit and date",
+			version: "dev",
+			commit:  "",
+			date:    "",
+			want:    []string{"dev", "Version", "Commit", "Date"},
+		},
+		{
+			name:    "blank version falls back to dev",
+			version: "  ",
+			commit:  "c0ffee",
+			date:    "2026-01-02",
+			want:    []string{"dev", "c0ffee", "2026-01-02"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := formatBuildVersion(tt.version, tt.commit, tt.date)
+			for _, want := range tt.want {
+				if !strings.Contains(got, want) {
+					t.Errorf("formatBuildVersion(%q, %q, %q) = %q, missing %q",
+						tt.version, tt.commit, tt.date, got, want)
+				}
+			}
+			for _, reject := range tt.reject {
+				if strings.Contains(got, reject) {
+					t.Errorf("formatBuildVersion(%q, %q, %q) = %q, unexpectedly contains %q",
+						tt.version, tt.commit, tt.date, got, reject)
+				}
+			}
+		})
+	}
+}
+
+func TestDoctorSandboxReadiness(t *testing.T) {
+	found := func(file string) (string, error) {
+		return "/mock/bin/" + file, nil
+	}
+	missing := func(file string) (string, error) {
+		return "", exec.ErrNotFound
+	}
+
+	tests := []struct {
+		name          string
+		goos          string
+		lookPath      func(string) (string, error)
+		wantHelper    string
+		wantAvailable bool
+		wantContains  []string
+	}{
+		{
+			name:          "linux bwrap present",
+			goos:          "linux",
+			lookPath:      found,
+			wantHelper:    "bwrap",
+			wantAvailable: true,
+			wantContains:  []string{"available", "bwrap"},
+		},
+		{
+			name:          "linux bwrap missing falls back",
+			goos:          "linux",
+			lookPath:      missing,
+			wantHelper:    "bwrap",
+			wantAvailable: false,
+			wantContains:  []string{"fall back", "bwrap"},
+		},
+		{
+			name:          "darwin sandbox-exec present",
+			goos:          "darwin",
+			lookPath:      found,
+			wantHelper:    "sandbox-exec",
+			wantAvailable: true,
+			wantContains:  []string{"available", "sandbox-exec"},
+		},
+		{
+			name:          "darwin sandbox-exec missing falls back",
+			goos:          "darwin",
+			lookPath:      missing,
+			wantHelper:    "sandbox-exec",
+			wantAvailable: false,
+			wantContains:  []string{"fall back", "sandbox-exec"},
+		},
+		{
+			name:          "unsupported os falls back",
+			goos:          "windows",
+			lookPath:      found,
+			wantHelper:    "",
+			wantAvailable: false,
+			wantContains:  []string{"fall back"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := inspectSandbox(tt.goos, tt.lookPath)
+			if got.Helper != tt.wantHelper {
+				t.Errorf("helper = %q, want %q", got.Helper, tt.wantHelper)
+			}
+			if got.Available != tt.wantAvailable {
+				t.Errorf("available = %v, want %v", got.Available, tt.wantAvailable)
+			}
+			msg := strings.ToLower(got.Message)
+			for _, want := range tt.wantContains {
+				if !strings.Contains(msg, strings.ToLower(want)) {
+					t.Errorf("message %q missing %q", got.Message, want)
+				}
+			}
+		})
+	}
+}
+
+func TestDoctorConfigPermissions(t *testing.T) {
+	dir := t.TempDir()
+
+	writeMode := func(t *testing.T, name string, mode os.FileMode) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(`{"provider":"openai"}`), mode); err != nil {
+			t.Fatalf("write %s: %v", path, err)
+		}
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatalf("chmod %s: %v", path, err)
+		}
+		return path
+	}
+
+	tests := []struct {
+		name        string
+		path        string
+		wantPresent bool
+		wantTooOpen bool
+		wantContain string
+	}{
+		{
+			name:        "mode 0600 is acceptable",
+			path:        writeMode(t, "secure.json", 0600),
+			wantPresent: true,
+			wantTooOpen: false,
+			wantContain: "0600",
+		},
+		{
+			name:        "mode 0644 warns as too open",
+			path:        writeMode(t, "open.json", 0644),
+			wantPresent: true,
+			wantTooOpen: true,
+			wantContain: "0644",
+		},
+		{
+			name:        "missing config is not a permission warning",
+			path:        filepath.Join(dir, "missing.json"),
+			wantPresent: false,
+			wantTooOpen: false,
+			wantContain: "not present",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := inspectConfigPermissions(tt.path, os.Stat)
+			if got.Present != tt.wantPresent {
+				t.Errorf("present = %v, want %v", got.Present, tt.wantPresent)
+			}
+			if got.TooOpen != tt.wantTooOpen {
+				t.Errorf("tooOpen = %v, want %v", got.TooOpen, tt.wantTooOpen)
+			}
+			if !strings.Contains(strings.ToLower(got.Message), strings.ToLower(tt.wantContain)) {
+				t.Errorf("message %q missing %q", got.Message, tt.wantContain)
+			}
+			if tt.wantTooOpen && !strings.Contains(strings.ToLower(got.Message), "chmod") {
+				t.Errorf("loose permissions should recommend chmod, got %q", got.Message)
+			}
+		})
+	}
+}
+
+func TestDoctorSecretRedaction(t *testing.T) {
+	const (
+		fileSecret = "uniq-doctor-file-secret-MIDDLETOKEN-9f3a"
+		envSecret  = "uniq-doctor-env-secret-ENVTOKEN-7c1b"
+	)
+
+	tests := []struct {
+		name       string
+		label      string
+		value      string
+		wantStatus string
+	}{
+		{
+			name:       "configured secret reports status only",
+			label:      "API Key",
+			value:      fileSecret,
+			wantStatus: "configured",
+		},
+		{
+			name:       "missing secret reports missing",
+			label:      "API Key",
+			value:      "",
+			wantStatus: "missing",
+		},
+		{
+			name:       "whitespace-only secret is missing",
+			label:      "OPENAI_API_KEY",
+			value:      "   ",
+			wantStatus: "missing",
+		},
+		{
+			name:       "configured env var reports status only",
+			label:      "OPENAI_API_KEY",
+			value:      envSecret,
+			wantStatus: "configured",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := formatSecretStatus(tt.label, tt.value)
+			if strings.Contains(got, fileSecret) || strings.Contains(got, envSecret) {
+				t.Fatalf("formatSecretStatus leaked a secret value: %q", got)
+			}
+			if trimmed := strings.TrimSpace(tt.value); trimmed != "" && strings.Contains(got, trimmed) {
+				t.Fatalf("formatSecretStatus leaked the provided value: %q", got)
+			}
+			if !strings.Contains(strings.ToLower(got), tt.wantStatus) {
+				t.Errorf("formatSecretStatus(%q, ...) = %q, want status %q", tt.label, got, tt.wantStatus)
+			}
+			if !strings.Contains(got, tt.label) {
+				t.Errorf("formatSecretStatus(%q, ...) = %q, missing label", tt.label, got)
+			}
+		})
+	}
+
+	t.Run("diagnostics report never prints secret values", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("OPENAI_API_KEY", envSecret)
+
+		cfgPath := filepath.Join(home, ".iroha.json")
+		cfg := []byte(`{"provider":"openai","model":"gpt-4o","api_key":"` + fileSecret + `"}`)
+		if err := os.WriteFile(cfgPath, cfg, 0600); err != nil {
+			t.Fatalf("write config: %v", err)
+		}
+
+		out := RunDiagnostics()
+		for _, secret := range []string{fileSecret, envSecret, "MIDDLETOKEN", "ENVTOKEN"} {
+			if strings.Contains(out, secret) {
+				t.Errorf("RunDiagnostics leaked secret fragment %q", secret)
+			}
+		}
+		if strings.Contains(strings.ToLower(out), "preview:") {
+			t.Errorf("RunDiagnostics still prints an API key preview")
+		}
+		if !strings.Contains(strings.ToLower(out), "configured") {
+			t.Errorf("RunDiagnostics should report that a secret is configured")
+		}
+	})
 }

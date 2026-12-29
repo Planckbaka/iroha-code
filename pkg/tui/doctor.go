@@ -13,9 +13,128 @@ import (
 
 	"github.com/Planckbaka/iroha-code/pkg/agent"
 	"github.com/Planckbaka/iroha-code/pkg/config"
+	"github.com/Planckbaka/iroha-code/pkg/version"
 
 	"github.com/charmbracelet/lipgloss"
 )
+
+type sandboxCheck struct {
+	Helper    string
+	Path      string
+	Available bool
+	Message   string
+}
+
+type configPermCheck struct {
+	Path    string
+	Present bool
+	Mode    os.FileMode
+	TooOpen bool
+	Message string
+}
+
+// formatBuildVersion renders pkg/version fields for the doctor report.
+func formatBuildVersion(ver, commit, date string) string {
+	ver = strings.TrimSpace(ver)
+	if ver == "" {
+		ver = "dev"
+	}
+	commit = strings.TrimSpace(commit)
+	if commit == "" {
+		commit = "unknown"
+	}
+	date = strings.TrimSpace(date)
+	if date == "" {
+		date = "unknown"
+	}
+	return fmt.Sprintf("Version: %s\nCommit:  %s\nDate:    %s", ver, commit, date)
+}
+
+// inspectSandbox reports whether the OS sandbox helper is on PATH.
+func inspectSandbox(goos string, lookPath func(string) (string, error)) sandboxCheck {
+	if lookPath == nil {
+		lookPath = exec.LookPath
+	}
+
+	var helper string
+	switch goos {
+	case "linux":
+		helper = "bwrap"
+	case "darwin":
+		helper = "sandbox-exec"
+	default:
+		return sandboxCheck{
+			Message: fmt.Sprintf("OS sandboxing is not available on %s; shell commands would fall back to unsandboxed execution", goos),
+		}
+	}
+
+	path, err := lookPath(helper)
+	if err != nil {
+		return sandboxCheck{
+			Helper:  helper,
+			Message: fmt.Sprintf("%s not found in PATH; OS sandboxing is unavailable and commands would fall back to unsandboxed execution", helper),
+		}
+	}
+	return sandboxCheck{
+		Helper:    helper,
+		Path:      path,
+		Available: true,
+		Message:   fmt.Sprintf("OS sandboxing is available via %s (%s)", helper, path),
+	}
+}
+
+// inspectConfigPermissions warns when a present config file is looser than 0600.
+func inspectConfigPermissions(path string, stat func(string) (os.FileInfo, error)) configPermCheck {
+	if stat == nil {
+		stat = os.Stat
+	}
+	info, err := stat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return configPermCheck{
+				Path:    path,
+				Message: fmt.Sprintf("%s is not present", path),
+			}
+		}
+		return configPermCheck{
+			Path:    path,
+			Message: fmt.Sprintf("unable to inspect %s: %v", path, err),
+		}
+	}
+
+	perm := info.Mode().Perm()
+	tooOpen := perm&0o077 != 0
+	if tooOpen {
+		return configPermCheck{
+			Path:    path,
+			Present: true,
+			Mode:    perm,
+			TooOpen: true,
+			Message: fmt.Sprintf("%s mode %04o is looser than 0600 (group/world accessible); run chmod 600 %s", path, perm, path),
+		}
+	}
+	return configPermCheck{
+		Path:    path,
+		Present: true,
+		Mode:    perm,
+		Message: fmt.Sprintf("%s mode %04o is owner-only", path, perm),
+	}
+}
+
+// formatSecretStatus reports configured/missing without echoing the secret.
+func formatSecretStatus(label, value string) string {
+	if strings.TrimSpace(value) == "" {
+		return fmt.Sprintf("%s: missing", label)
+	}
+	return fmt.Sprintf("%s: configured", label)
+}
+
+func providerEnvKey(provider string) string {
+	if strings.EqualFold(strings.TrimSpace(provider), "gemini") {
+		return "GEMINI_API_KEY"
+	}
+	return config.DefaultProviderConfig(provider).EnvKey
+}
 
 // RunDiagnostics executes environmental health checks and returns a styled dashboard report.
 func RunDiagnostics() string {
@@ -26,11 +145,22 @@ func RunDiagnostics() string {
 	sb.WriteString("\n" + titleStyle("🩺 Iroha Environment Doctor — Diagnostic Report") + "\n")
 	sb.WriteString(lipgloss.NewStyle().Foreground(ColorTextMuted).Render("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━") + "\n\n")
 
-	// 1. Config Audit
-	sb.WriteString(lipgloss.NewStyle().Foreground(ColorSecondary).Bold(true).Render(" [1] Core Configuration Audit") + "\n")
+	okMark := lipgloss.NewStyle().Foreground(ColorSuccess).Render("✓")
+	warnMark := lipgloss.NewStyle().Foreground(ColorWarning).Render("⚠️")
+	failMark := lipgloss.NewStyle().Foreground(ColorDanger).Render("✗")
+
+	// 1. Build version
+	sb.WriteString(lipgloss.NewStyle().Foreground(ColorSecondary).Bold(true).Render(" [1] Build Version") + "\n")
+	for _, line := range strings.Split(formatBuildVersion(version.Version, version.Commit, version.Date), "\n") {
+		sb.WriteString("    " + line + "\n")
+	}
+	sb.WriteString("\n")
+
+	// 2. Config Audit
+	sb.WriteString(lipgloss.NewStyle().Foreground(ColorSecondary).Bold(true).Render(" [2] Core Configuration Audit") + "\n")
 	cfg, err := config.LoadConfig()
 	if err != nil {
-		sb.WriteString(fmt.Sprintf("    %s Failed to load config: %v\n", lipgloss.NewStyle().Foreground(ColorDanger).Render("✗"), err))
+		sb.WriteString(fmt.Sprintf("    %s Failed to load config: %v\n", failMark, err))
 	} else {
 		sb.WriteString(fmt.Sprintf("    Provider:       %s\n", StylePrompt.Render(cfg.Provider)))
 		sb.WriteString(fmt.Sprintf("    Model:          %s\n", StylePrompt.Render(cfg.Model)))
@@ -40,19 +170,21 @@ func RunDiagnostics() string {
 			sb.WriteString("    Base URL:       Official default endpoint\n")
 		}
 
-		// API Key mask
-		if cfg.APIKey != "" {
-			masked := cfg.APIKey
-			if len(masked) > 8 {
-				masked = masked[:4] + "...." + masked[len(masked)-4:]
-			} else {
-				masked = "********"
-			}
-			sb.WriteString(fmt.Sprintf("    API Key:        %s Configured (length: %d, preview: %s)\n",
-				lipgloss.NewStyle().Foreground(ColorSuccess).Render("✓"), len(cfg.APIKey), masked))
+		apiStatus := formatSecretStatus("API Key", cfg.APIKey)
+		if strings.TrimSpace(cfg.APIKey) != "" {
+			sb.WriteString(fmt.Sprintf("    %s %s\n", okMark, apiStatus))
 		} else {
-			sb.WriteString(fmt.Sprintf("    API Key:        %s Not configured (set environment variable or configure in ~/.iroha.json)\n",
-				lipgloss.NewStyle().Foreground(ColorWarning).Render("⚠️")))
+			sb.WriteString(fmt.Sprintf("    %s %s (set the provider environment variable or configure ~/.iroha.json)\n", warnMark, apiStatus))
+		}
+
+		envName := providerEnvKey(cfg.Provider)
+		if envName != "" {
+			envStatus := formatSecretStatus(envName, os.Getenv(envName))
+			if strings.TrimSpace(os.Getenv(envName)) != "" {
+				sb.WriteString(fmt.Sprintf("    %s %s\n", okMark, envStatus))
+			} else {
+				sb.WriteString(fmt.Sprintf("    %s %s\n", warnMark, envStatus))
+			}
 		}
 
 		mode := agent.GlobalPermissionManager.GetMode()
@@ -60,8 +192,38 @@ func RunDiagnostics() string {
 	}
 	sb.WriteString("\n")
 
-	// 2. Network Latency
-	sb.WriteString(lipgloss.NewStyle().Foreground(ColorSecondary).Bold(true).Render(" [2] Network Connectivity & API Latency") + "\n")
+	// 3. Config file permissions
+	sb.WriteString(lipgloss.NewStyle().Foreground(ColorSecondary).Bold(true).Render(" [3] Config File Permissions") + "\n")
+	cfgPath, pathErr := config.GetConfigPath()
+	if pathErr != nil {
+		sb.WriteString(fmt.Sprintf("    %s Unable to resolve ~/.iroha.json: %v\n", failMark, pathErr))
+	} else {
+		perm := inspectConfigPermissions(cfgPath, os.Stat)
+		switch {
+		case !perm.Present && strings.Contains(perm.Message, "not present"):
+			sb.WriteString(fmt.Sprintf("    %s %s\n", warnMark, perm.Message))
+		case perm.TooOpen:
+			sb.WriteString(fmt.Sprintf("    %s %s\n", warnMark, perm.Message))
+		case perm.Present:
+			sb.WriteString(fmt.Sprintf("    %s %s\n", okMark, perm.Message))
+		default:
+			sb.WriteString(fmt.Sprintf("    %s %s\n", failMark, perm.Message))
+		}
+	}
+	sb.WriteString("\n")
+
+	// 4. OS sandbox readiness
+	sb.WriteString(lipgloss.NewStyle().Foreground(ColorSecondary).Bold(true).Render(" [4] OS Sandbox Readiness") + "\n")
+	sandbox := inspectSandbox(runtime.GOOS, exec.LookPath)
+	if sandbox.Available {
+		sb.WriteString(fmt.Sprintf("    %s %s\n", okMark, sandbox.Message))
+	} else {
+		sb.WriteString(fmt.Sprintf("    %s %s\n", warnMark, sandbox.Message))
+	}
+	sb.WriteString("\n")
+
+	// 5. Network Latency
+	sb.WriteString(lipgloss.NewStyle().Foreground(ColorSecondary).Bold(true).Render(" [5] Network Connectivity & API Latency") + "\n")
 	pingURL := "https://api.openai.com"
 	if cfg != nil && cfg.BaseURL != "" {
 		pingURL = cfg.BaseURL
@@ -91,33 +253,33 @@ func RunDiagnostics() string {
 
 		if err != nil {
 			sb.WriteString(fmt.Sprintf("    %s Failed to connect to endpoint (%s): %v\n",
-				lipgloss.NewStyle().Foreground(ColorDanger).Render("✗"), pingURL, err))
+				failMark, pingURL, err))
 		} else {
 			_ = resp.Body.Close()
 			sb.WriteString(fmt.Sprintf("    %s Connection successful: %s\n",
-				lipgloss.NewStyle().Foreground(ColorSuccess).Render("✓"), pingURL))
+				okMark, pingURL))
 			sb.WriteString(fmt.Sprintf("    %s TCP handshake & response latency: %v\n",
-				lipgloss.NewStyle().Foreground(ColorSuccess).Render("✓"), duration.Round(time.Millisecond)))
+				okMark, duration.Round(time.Millisecond)))
 		}
 	} else {
 		sb.WriteString(fmt.Sprintf("    %s Failed to build network test request: %v\n",
-			lipgloss.NewStyle().Foreground(ColorDanger).Render("✗"), reqErr))
+			failMark, reqErr))
 	}
 	sb.WriteString("\n")
 
-	// 3. Git status
-	sb.WriteString(lipgloss.NewStyle().Foreground(ColorSecondary).Bold(true).Render(" [3] Git Version Control & Workspace Status") + "\n")
+	// 6. Git status
+	sb.WriteString(lipgloss.NewStyle().Foreground(ColorSecondary).Bold(true).Render(" [6] Git Version Control & Workspace Status") + "\n")
 	gitCheck := exec.Command("git", "rev-parse", "--is-inside-work-tree")
 	if out, err := gitCheck.Output(); err != nil || strings.TrimSpace(string(out)) != "true" {
 		sb.WriteString(fmt.Sprintf("    %s Current directory is not a valid Git repository\n",
-			lipgloss.NewStyle().Foreground(ColorWarning).Render("⚠️")))
+			warnMark))
 	} else {
 		branchCmd := exec.Command("git", "branch", "--show-current")
 		branch, _ := branchCmd.Output()
 		sb.WriteString(fmt.Sprintf("    %s Git status:    Inside a Git repository\n",
-			lipgloss.NewStyle().Foreground(ColorSuccess).Render("✓")))
+			okMark))
 		sb.WriteString(fmt.Sprintf("    %s Active branch: %s\n",
-			lipgloss.NewStyle().Foreground(ColorSuccess).Render("✓"), strings.TrimSpace(string(branch))))
+			okMark, strings.TrimSpace(string(branch))))
 
 		// Check dirty changes
 		statusCmd := exec.Command("git", "status", "--porcelain")
@@ -130,16 +292,16 @@ func RunDiagnostics() string {
 
 		if dirtyCount > 0 {
 			sb.WriteString(fmt.Sprintf("    %s Uncommitted files: %d modified file(s)\n",
-				lipgloss.NewStyle().Foreground(ColorWarning).Render("⚠️"), dirtyCount))
+				warnMark, dirtyCount))
 		} else {
 			sb.WriteString(fmt.Sprintf("    %s Uncommitted files: %s Working tree clean\n",
-				lipgloss.NewStyle().Foreground(ColorSuccess).Render("✓"), lipgloss.NewStyle().Foreground(ColorSuccess).Render("Clean")))
+				okMark, lipgloss.NewStyle().Foreground(ColorSuccess).Render("Clean")))
 		}
 	}
 	sb.WriteString("\n")
 
-	// 4. Tools validation
-	sb.WriteString(lipgloss.NewStyle().Foreground(ColorSecondary).Bold(true).Render(" [4] Developer Toolchains") + "\n")
+	// 7. Tools validation
+	sb.WriteString(lipgloss.NewStyle().Foreground(ColorSecondary).Bold(true).Render(" [7] Developer Toolchains") + "\n")
 	tools := []struct {
 		Name    string
 		CmdName string
@@ -157,7 +319,7 @@ func RunDiagnostics() string {
 		path, err := exec.LookPath(tool.CmdName)
 		if err != nil {
 			sb.WriteString(fmt.Sprintf("    %s %-8s: %s (not installed or not in PATH)\n",
-				lipgloss.NewStyle().Foreground(ColorDanger).Render("✗"), tool.Name, lipgloss.NewStyle().Foreground(ColorDanger).Render("Not found")))
+				failMark, tool.Name, lipgloss.NewStyle().Foreground(ColorDanger).Render("Not found")))
 		} else {
 			vCmd := exec.Command(tool.CmdName, tool.Arg)
 			vOut, _ := vCmd.Output()
@@ -172,7 +334,7 @@ func RunDiagnostics() string {
 			}
 
 			sb.WriteString(fmt.Sprintf("    %s %-8s: %s (path: %s)\n",
-				lipgloss.NewStyle().Foreground(ColorSuccess).Render("✓"),
+				okMark,
 				tool.Name,
 				lipgloss.NewStyle().Foreground(ColorSuccess).Render(vStr),
 				filepath.Base(path)))
@@ -180,8 +342,8 @@ func RunDiagnostics() string {
 	}
 	sb.WriteString("\n")
 
-	// 5. System Indicators
-	sb.WriteString(lipgloss.NewStyle().Foreground(ColorSecondary).Bold(true).Render(" [5] Host System Metrics") + "\n")
+	// 8. System Indicators
+	sb.WriteString(lipgloss.NewStyle().Foreground(ColorSecondary).Bold(true).Render(" [8] Host System Metrics") + "\n")
 	cwd, _ := os.Getwd()
 	sb.WriteString(fmt.Sprintf("    OS:             %s / %s (CPU cores: %d)\n", runtime.GOOS, runtime.GOARCH, runtime.NumCPU()))
 	sb.WriteString(fmt.Sprintf("    Working dir:    %s\n", cwd))
