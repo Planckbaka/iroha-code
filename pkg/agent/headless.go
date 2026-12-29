@@ -179,29 +179,31 @@ func RunHeadless(ctx context.Context, r HeadlessRunner, req HeadlessRequest) (He
 	// Apply Timeout / parent deadline before waiting for the run lock so a
 	// queued caller cannot block past its budget.
 	runCtx, runCancel := context.WithCancel(ctx)
-	defer runCancel()
+	var timeoutCancel context.CancelFunc
 	if req.Timeout > 0 {
-		var timeoutCancel context.CancelFunc
 		runCtx, timeoutCancel = context.WithTimeoutCause(runCtx, req.Timeout, errHeadlessTimeout)
-		defer timeoutCancel()
+	}
+	cancelRun := func() {
+		runCancel()
+		if timeoutCancel != nil {
+			timeoutCancel()
+		}
 	}
 
 	if err := acquireHeadlessRun(runCtx); err != nil {
-		timedOut := req.Timeout > 0 && errors.Is(context.Cause(runCtx), errHeadlessTimeout)
-		res := HeadlessResult{
-			Type:           "result",
-			SessionID:      req.SessionID,
-			PermissionMode: string(GlobalPermissionManager.GetMode()),
-		}
-		if r != nil {
-			res.Model = r.ModelName()
-			res.Tokens = r.GetTokenUsage()
-			res.CostUSD = config.EstimateCost(res.Model, res.Tokens)
-		}
-		res = finishHeadlessResult(res, start, err, timedOut)
-		return res, err
+		cancelRun()
+		return headlessAcquireFailure(r, req, start, runCtx, err)
 	}
+	// Go defers are LIFO: register release first so cancelRun runs before the
+	// next waiter can acquire the gate and race with this run's cancellation.
 	defer releaseHeadlessRun()
+	defer cancelRun()
+
+	// select picks pseudo-randomly when the gate and ctx.Done() are both ready.
+	// Re-check after acquire so an already-done context never starts the runner.
+	if err := runCtx.Err(); err != nil {
+		return headlessAcquireFailure(r, req, start, runCtx, err)
+	}
 
 	res := HeadlessResult{
 		Type:           "result",
@@ -210,6 +212,10 @@ func RunHeadless(ctx context.Context, r HeadlessRunner, req HeadlessRequest) (He
 	}
 
 	resetHeadlessBridges()
+	bridgeGen := Bridge.Generation()
+	defer func() {
+		Bridge.CancelFor(bridgeGen)
+	}()
 
 	confirmCtx, confirmCancel := context.WithCancel(runCtx)
 	defer confirmCancel()
@@ -251,6 +257,8 @@ func RunHeadless(ctx context.Context, r HeadlessRunner, req HeadlessRequest) (He
 		},
 		finish,
 	)
+	// CustomRunner.Execute resets the bridge again; bind cancel to that generation.
+	bridgeGen = Bridge.Generation()
 
 	select {
 	case <-finished:
@@ -297,6 +305,22 @@ func RunHeadless(ctx context.Context, r HeadlessRunner, req HeadlessRequest) (He
 		return res, err
 	}
 	return res, nil
+}
+
+func headlessAcquireFailure(r HeadlessRunner, req HeadlessRequest, start time.Time, runCtx context.Context, err error) (HeadlessResult, error) {
+	timedOut := req.Timeout > 0 && errors.Is(context.Cause(runCtx), errHeadlessTimeout)
+	res := HeadlessResult{
+		Type:           "result",
+		SessionID:      req.SessionID,
+		PermissionMode: string(GlobalPermissionManager.GetMode()),
+	}
+	if r != nil {
+		res.Model = r.ModelName()
+		res.Tokens = r.GetTokenUsage()
+		res.CostUSD = config.EstimateCost(res.Model, res.Tokens)
+	}
+	res = finishHeadlessResult(res, start, err, timedOut)
+	return res, err
 }
 
 func isHeadlessContextError(err error) bool {

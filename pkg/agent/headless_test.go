@@ -919,6 +919,111 @@ func TestHeadlessQueuedParentCancel(t *testing.T) {
 	}
 }
 
+type executeProbeRunner struct {
+	mu     sync.Mutex
+	called bool
+}
+
+func (r *executeProbeRunner) Execute(ctx context.Context, userID, sessionID, prompt string, onEvent func(*session.Event), onError func(error), onDone func()) {
+	r.mu.Lock()
+	r.called = true
+	r.mu.Unlock()
+	onError(fmt.Errorf("runner should not execute"))
+}
+
+func (r *executeProbeRunner) ModelName() string  { return "test" }
+func (r *executeProbeRunner) GetTokenUsage() int { return 0 }
+
+func (r *executeProbeRunner) executed() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.called
+}
+
+func TestHeadlessCanceledContextDoesNotStartRunner(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	runner := &executeProbeRunner{}
+	res, err := RunHeadless(ctx, runner, HeadlessRequest{
+		Prompt:    "hi",
+		SessionID: "sess-already-canceled",
+	})
+	if err == nil {
+		t.Fatal("already-canceled context should fail without starting the runner")
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v, want context.Canceled", err)
+	}
+	if runner.executed() {
+		t.Fatal("already-canceled context started the headless runner")
+	}
+	if !res.IsError || res.Status != "error" {
+		t.Errorf("result = %+v", res)
+	}
+
+	// The capacity-1 gate must still be free for a later run.
+	okRunner := &budgetHeadlessRunner{model: "test", turns: 1}
+	okRes, okErr := RunHeadless(context.Background(), okRunner, HeadlessRequest{
+		Prompt:    "after-cancel",
+		SessionID: "sess-after-canceled",
+	})
+	if okErr != nil {
+		t.Fatalf("gate should be released after canceled acquire: %v", okErr)
+	}
+	if okRes.Status != "ok" {
+		t.Errorf("follow-up status = %q, want ok", okRes.Status)
+	}
+}
+
+func TestHeadlessStaleCancelDoesNotAbortNextRun(t *testing.T) {
+	Bridge.Reset()
+	staleGen := Bridge.Generation()
+
+	holder := &holdHeadlessRunner{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	done := make(chan struct{})
+	var res HeadlessResult
+	var err error
+	go func() {
+		defer close(done)
+		res, err = RunHeadless(context.Background(), holder, HeadlessRequest{
+			Prompt:    "hold",
+			SessionID: "sess-stale-cancel",
+			Timeout:   2 * time.Second,
+		})
+	}()
+
+	select {
+	case <-holder.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("holder did not start")
+	}
+
+	Bridge.CancelFor(staleGen)
+	select {
+	case <-Bridge.CancelChanRead():
+		close(holder.release)
+		t.Fatal("stale cancel from the previous generation closed the active headless CancelChan")
+	default:
+	}
+
+	close(holder.release)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("headless run did not finish after stale cancel")
+	}
+	if err != nil {
+		t.Fatalf("headless run aborted by stale cancel: %v", err)
+	}
+	if res.Status != "ok" {
+		t.Errorf("status = %q, want ok", res.Status)
+	}
+}
+
 func TestHeadlessNegativeTimeoutAndMaxTurns(t *testing.T) {
 	runner := rejectExecuteRunner{}
 

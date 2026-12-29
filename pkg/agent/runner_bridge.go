@@ -12,6 +12,7 @@ type ConfirmationBridge struct {
 	CancelChan   chan struct{}
 	cancelMu     sync.Mutex
 	canceled     bool
+	gen          uint64
 }
 
 var Bridge = &ConfirmationBridge{
@@ -21,6 +22,12 @@ var Bridge = &ConfirmationBridge{
 }
 
 func (b *ConfirmationBridge) Reset() {
+	b.resetAndGeneration()
+}
+
+// resetAndGeneration re-arms the bridge and returns the generation CancelFor
+// must use so a late cancel from a previous run cannot close this run's channel.
+func (b *ConfirmationBridge) resetAndGeneration() uint64 {
 	b.cancelMu.Lock()
 	defer b.cancelMu.Unlock()
 
@@ -33,8 +40,17 @@ func (b *ConfirmationBridge) Reset() {
 		<-b.ResponseChan
 	}
 	// Reset CancelChan and re-arm Cancel for the next run.
+	b.gen++
 	b.CancelChan = make(chan struct{})
 	b.canceled = false
+	return b.gen
+}
+
+// Generation returns the cancel generation installed by the latest Reset.
+func (b *ConfirmationBridge) Generation() uint64 {
+	b.cancelMu.Lock()
+	defer b.cancelMu.Unlock()
+	return b.gen
 }
 
 func (b *ConfirmationBridge) CancelChanRead() <-chan struct{} {
@@ -47,7 +63,19 @@ func (b *ConfirmationBridge) CancelChanRead() <-chan struct{} {
 func (b *ConfirmationBridge) Cancel() {
 	b.cancelMu.Lock()
 	defer b.cancelMu.Unlock()
-	if b.canceled || b.CancelChan == nil {
+	b.cancelLocked(b.gen)
+}
+
+// CancelFor closes CancelChan only when gen is still the active generation.
+// A stale cancel from run N is a no-op after Reset has armed run N+1.
+func (b *ConfirmationBridge) CancelFor(gen uint64) {
+	b.cancelMu.Lock()
+	defer b.cancelMu.Unlock()
+	b.cancelLocked(gen)
+}
+
+func (b *ConfirmationBridge) cancelLocked(gen uint64) {
+	if gen != b.gen || b.canceled || b.CancelChan == nil {
 		return
 	}
 	close(b.CancelChan)
