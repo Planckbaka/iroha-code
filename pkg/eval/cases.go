@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Planckbaka/iroha-code/pkg/agent"
@@ -26,8 +27,15 @@ import (
 const (
 	headlessTimeoutBudget = 40 * time.Millisecond
 	hookTimeoutSeconds    = 1
-	hookSleepMarker       = "sleep 23"
+	hookSleepSeconds      = 23
 )
+
+var hookSleepSeq atomic.Uint64
+
+func newHookSleepMarker() string {
+	n := hookSleepSeq.Add(1)
+	return fmt.Sprintf("iroha-eval-sleep-%d-%d-%d", os.Getpid(), time.Now().UnixNano(), n)
+}
 
 // DefaultCases returns the built-in deterministic regression suite.
 // The slice order is stable so reports can be compared across runs.
@@ -276,7 +284,7 @@ func caseMarketplaceSecurity(ctx context.Context) error {
 	if err := marketplaceSHA256Mismatch(ctx); err != nil {
 		return err
 	}
-	if err := marketplaceSymlinkEscape(); err != nil {
+	if err := marketplaceSymlinkEscape(ctx); err != nil {
 		return err
 	}
 	return marketplaceInspectExecutables()
@@ -348,7 +356,13 @@ func marketplaceSHA256Mismatch(ctx context.Context) error {
 	return nil
 }
 
-func marketplaceSymlinkEscape() error {
+func marketplaceSymlinkEscape(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	dir, err := os.MkdirTemp("", "iroha-eval-symlink-")
 	if err != nil {
 		return err
@@ -381,7 +395,7 @@ func marketplaceSymlinkEscape() error {
 	}
 	defer removeAll(home)
 
-	_, err = marketplace.Install(context.Background(), marketplace.InstallRequest{
+	_, err = marketplace.Install(ctx, marketplace.InstallRequest{
 		ID:       "hello-skill",
 		Scope:    marketplace.ScopeUser,
 		Registry: marketplace.Source{Location: filepath.Join(dir, "registry.json")},
@@ -419,32 +433,36 @@ func marketplaceInspectExecutables() error {
 	if !summary.RequiresConfirmation {
 		return errors.New("executable plugin should require confirmation")
 	}
-	if len(summary.Commands) != 2 {
-		return fmt.Errorf("commands = %+v, want mcp_server and hook", summary.Commands)
+	if len(summary.Commands) != 4 {
+		return fmt.Errorf("commands = %+v, want mcp servers and hooks", summary.Commands)
 	}
-	foundMCP, foundHook := false, false
+	foundMCP, foundRemote, foundHook, foundHTTP := false, false, false, false
 	for _, cmd := range summary.Commands {
 		switch cmd.Kind {
 		case "mcp_server":
 			if cmd.Name == "echo" && cmd.Command == "npx" {
 				foundMCP = true
 			}
+			if cmd.Name == "remote" && cmd.URL == "https://mcp.example/sse" {
+				foundRemote = true
+			}
 		case "hook":
 			if cmd.Event == "PreToolUse" && cmd.Command == "./hooks/guard.sh" {
 				foundHook = true
 			}
+			if cmd.Event == "PreToolUse" && cmd.URL == "https://hooks.example/pre" {
+				foundHTTP = true
+			}
 		}
 	}
-	if !foundMCP || !foundHook {
+	if !foundMCP || !foundRemote || !foundHook || !foundHTTP {
 		return fmt.Errorf("inspect summary missing expected commands: %+v", summary.Commands)
 	}
 
 	quiet, err := marketplace.InspectPluginExecutables([]byte(`{
 		"id": "quiet-plugin",
 		"name": "Quiet Plugin",
-		"version": "0.1.0",
-		"mcp_servers": {"remote": {"url": "https://mcp.example/sse"}},
-		"hooks": {"PreToolUse": [{"type": "http", "url": "https://hooks.example/pre"}]}
+		"version": "0.1.0"
 	}`))
 	if err != nil {
 		return err
@@ -455,7 +473,14 @@ func marketplaceInspectExecutables() error {
 	return nil
 }
 
-func caseHookTimeoutProcessGroup(context.Context) error {
+func caseHookTimeoutProcessGroup(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	home, err := os.MkdirTemp("", "iroha-eval-hooks-home-")
 	if err != nil {
 		return err
@@ -467,6 +492,12 @@ func caseHookTimeoutProcessGroup(context.Context) error {
 	}
 	defer removeAll(project)
 
+	marker := newHookSleepMarker()
+	sleepPath, err := installUniqueSleep(project, marker)
+	if err != nil {
+		return err
+	}
+
 	hooksDir := filepath.Join(home, ".iroha")
 	if err := os.MkdirAll(hooksDir, 0o755); err != nil {
 		return err
@@ -474,7 +505,7 @@ func caseHookTimeoutProcessGroup(context.Context) error {
 	cfg := agent.HookConfig{
 		Hooks: map[string][]agent.HookDef{
 			string(agent.HookPreToolUse): {{
-				Command: hookSleepMarker + "; echo leftover",
+				Command: fmt.Sprintf("%q %d; echo leftover", sleepPath, hookSleepSeconds),
 				Timeout: hookTimeoutSeconds,
 			}},
 		},
@@ -506,7 +537,13 @@ func caseHookTimeoutProcessGroup(context.Context) error {
 
 			deadline := time.Now().Add(500 * time.Millisecond)
 			for {
-				leftovers := processArgsContaining(hookSleepMarker)
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				leftovers, err := processArgsContaining(marker)
+				if err != nil {
+					return err
+				}
 				if len(leftovers) == 0 {
 					return nil
 				}
@@ -544,7 +581,7 @@ func (s *stubHeadlessRunner) Execute(ctx context.Context, userID, sessionID, pro
 			onDone()
 			return
 		}
-		onEvent(completeTurnEvent(fmt.Sprintf("%s-%d", prefix, i)))
+		onEvent(completeTurnEvent(ctx, fmt.Sprintf("%s-%d", prefix, i)))
 	}
 	if s.err != nil {
 		onError(s.err)
@@ -556,8 +593,11 @@ func (s *stubHeadlessRunner) Execute(ctx context.Context, userID, sessionID, pro
 func (s *stubHeadlessRunner) ModelName() string  { return s.model }
 func (s *stubHeadlessRunner) GetTokenUsage() int { return s.tokens }
 
-func completeTurnEvent(text string) *session.Event {
-	ev := session.NewEventWithContext(context.Background(), "eval")
+func completeTurnEvent(ctx context.Context, text string) *session.Event {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ev := session.NewEventWithContext(ctx, "eval")
 	ev.LLMResponse = model.LLMResponse{
 		Content: &genai.Content{
 			Role:  "model",
@@ -678,7 +718,7 @@ func requireJSONKeys(got map[string]any, keys ...string) error {
 	return nil
 }
 
-func processArgsContaining(needle string) []string {
+func processArgsContaining(needle string) ([]string, error) {
 	if runtime.GOOS != "linux" {
 		return leftoverProcessesPS(needle)
 	}
@@ -704,13 +744,13 @@ func processArgsContaining(needle string) []string {
 			found = append(found, strings.TrimSpace(cmd))
 		}
 	}
-	return found
+	return found, nil
 }
 
-func leftoverProcessesPS(needle string) []string {
+func leftoverProcessesPS(needle string) ([]string, error) {
 	out, err := exec.Command("ps", "-ax", "-o", "args=").Output()
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("ps: %w", err)
 	}
 	var found []string
 	for _, line := range strings.Split(string(out), "\n") {
@@ -718,7 +758,23 @@ func leftoverProcessesPS(needle string) []string {
 			found = append(found, strings.TrimSpace(line))
 		}
 	}
-	return found
+	return found, nil
+}
+
+func installUniqueSleep(dir, marker string) (string, error) {
+	src, err := exec.LookPath("sleep")
+	if err != nil {
+		return "", fmt.Errorf("locate sleep: %w", err)
+	}
+	body, err := os.ReadFile(src)
+	if err != nil {
+		return "", fmt.Errorf("read sleep: %w", err)
+	}
+	dst := filepath.Join(dir, marker)
+	if err := os.WriteFile(dst, body, 0o755); err != nil {
+		return "", fmt.Errorf("write unique sleep: %w", err)
+	}
+	return dst, nil
 }
 
 // Ensure the stub satisfies the exported headless runner interface.
