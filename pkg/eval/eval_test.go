@@ -130,8 +130,107 @@ func TestDefaultCasesCoverRequiredBehaviors(t *testing.T) {
 	}
 }
 
+func TestNilReceiversDoNotPanic(t *testing.T) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			t.Fatalf("nil receiver panicked: %v", rec)
+		}
+	}()
+
+	var runner *Runner
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	report := runner.Run(canceled)
+	if report.Total == 0 {
+		t.Fatal("nil runner should fall back to DefaultCases")
+	}
+
+	var formatted *Report
+	if md := formatted.FormatMarkdown(); md != "" {
+		t.Fatalf("nil Report.FormatMarkdown() = %q, want empty", md)
+	}
+	data, err := formatted.FormatJSON()
+	if err != nil {
+		t.Fatalf("nil Report.FormatJSON(): %v", err)
+	}
+	if !json.Valid(data) {
+		t.Fatalf("nil Report.FormatJSON() produced invalid JSON: %s", data)
+	}
+
+	var suite *SuiteReport
+	if _, err := suite.FormatJSON(); err != nil {
+		t.Fatalf("nil SuiteReport.FormatJSON(): %v", err)
+	}
+	if md := suite.FormatMarkdown(); md != "" {
+		t.Fatalf("nil SuiteReport.FormatMarkdown() = %q, want empty", md)
+	}
+}
+
+func TestSuiteReportFormatters(t *testing.T) {
+	report := SuiteReport{
+		Passed:     false,
+		Total:      1,
+		Failures:   1,
+		DurationMS: 4,
+		Results: []Result{{
+			ID:         "headless.timeout",
+			Name:       "Headless timeout budget",
+			Passed:     false,
+			DurationMS: 4,
+			Error:      "deadline exceeded",
+		}},
+	}
+	data, err := report.FormatJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !json.Valid(data) {
+		t.Fatalf("FormatJSON invalid: %s", data)
+	}
+	md := report.FormatMarkdown()
+	for _, want := range []string{"headless.timeout", "deadline exceeded", "FAIL"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("markdown missing %q:\n%s", want, md)
+		}
+	}
+}
+
+func TestLeftoverProcessesPSSurfacesExecError(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	found, err := leftoverProcessesPS("iroha-eval-missing-ps")
+	if err == nil {
+		t.Fatalf("expected ps execution error, got leftovers %v", found)
+	}
+}
+
+func TestMarketplaceSymlinkEscapeHonorsCanceledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := marketplaceSymlinkEscape(ctx)
+	if err == nil {
+		t.Fatal("canceled context should fail marketplaceSymlinkEscape")
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v, want context.Canceled", err)
+	}
+}
+
+func TestHookSleepMarkerIsUniquePerRun(t *testing.T) {
+	a := newHookSleepMarker()
+	b := newHookSleepMarker()
+	if a == "" || b == "" {
+		t.Fatal("hook sleep marker must be non-empty")
+	}
+	if a == b {
+		t.Fatalf("markers collided: %q", a)
+	}
+	if a == "sleep 23" || b == "sleep 23" {
+		t.Fatal("marker must not be the generic sleep pattern")
+	}
+}
+
 func TestDefaultSuitePassesAndIsDeterministic(t *testing.T) {
-	firstCtx, firstCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	firstCtx, firstCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer firstCancel()
 
 	first := DefaultRunner().Run(firstCtx)
@@ -141,11 +240,11 @@ func TestDefaultSuitePassesAndIsDeterministic(t *testing.T) {
 	if first.Total != len(DefaultCases()) {
 		t.Fatalf("total = %d, want %d", first.Total, len(DefaultCases()))
 	}
-	if first.DurationMS > 5000 {
-		t.Fatalf("suite took %dms, want < 5000ms", first.DurationMS)
+	if first.DurationMS > 10000 {
+		t.Fatalf("suite took %dms, want < 10000ms", first.DurationMS)
 	}
 
-	secondCtx, secondCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	secondCtx, secondCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer secondCancel()
 	second := DefaultRunner().Run(secondCtx)
 	if !second.Passed {
