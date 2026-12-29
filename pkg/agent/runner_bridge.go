@@ -11,6 +11,7 @@ type ConfirmationBridge struct {
 	ResponseChan chan string // TUI sends user responses (y/n/always) here
 	CancelChan   chan struct{}
 	cancelMu     sync.Mutex
+	canceled     bool
 }
 
 var Bridge = &ConfirmationBridge{
@@ -31,8 +32,9 @@ func (b *ConfirmationBridge) Reset() {
 	for len(b.ResponseChan) > 0 {
 		<-b.ResponseChan
 	}
-	// Reset CancelChan
+	// Reset CancelChan and re-arm Cancel for the next run.
 	b.CancelChan = make(chan struct{})
+	b.canceled = false
 }
 
 func (b *ConfirmationBridge) CancelChanRead() <-chan struct{} {
@@ -44,8 +46,12 @@ func (b *ConfirmationBridge) CancelChanRead() <-chan struct{} {
 
 func (b *ConfirmationBridge) Cancel() {
 	b.cancelMu.Lock()
+	defer b.cancelMu.Unlock()
+	if b.canceled || b.CancelChan == nil {
+		return
+	}
 	close(b.CancelChan)
-	b.cancelMu.Unlock()
+	b.canceled = true
 }
 
 // ToolStatus represents the real-time execution state of a tool
